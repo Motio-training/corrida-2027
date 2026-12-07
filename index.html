@@ -215685,7 +215685,18 @@ function docxZJ(images,qrs){
     var premier=(iz>0 || ZJ_WORD.synthese);
     corps+=para(run(z.nom.toUpperCase(),{b:true,sz:34,c:encre,esp:10})+'<w:r><w:tab/></w:r>'+run(PROJET.nom+' · parcours '+nomP,{c:encre,sz:18}),
       {saut:premier, shd:hex(z.couleur), tabs:'<w:tabs><w:tab w:val="right" w:pos="'+LARGEUR+'"/></w:tabs>', av:0, ap:80, ind:'<w:ind w:left="120" w:right="120"/>'});
-    corps+=para(run('Chef de zone : ',{b:true})+run(z.chef||'……………………………………',{c:z.chef?ENCRE:GRIS})+run('     Téléphone / radio : ',{b:true})+run(z.tel||'……………………………',{c:z.tel?ENCRE:GRIS}),{ap:100});
+    var ligneChef=para(run('Chef de zone : ',{b:true})+run(z.chef||'……………………………………',{c:z.chef?ENCRE:GRIS})+run('     Téléphone / radio : ',{b:true})+run(z.tel||'……………………………',{c:z.tel?ENCRE:GRIS}),{ap:100});
+    var qw=(qrs.__wa||{})[iz];
+    if(!qw) corps+=ligneChef;
+    else {
+      /* chef de zone à gauche, QR code du groupe WhatsApp de la zone à droite, sans cadre */
+      var lq=1700, lt=LARGEUR-lq, sansBord='<w:tblBorders>'+['top','left','bottom','right','insideH','insideV'].map(function(b2){ return '<w:'+b2+' w:val="nil"/>'; }).join('')+'</w:tblBorders>';
+      corps+='<w:tbl><w:tblPr><w:tblW w:w="'+LARGEUR+'" w:type="dxa"/>'+sansBord+'<w:tblLayout w:type="fixed"/></w:tblPr><w:tblGrid><w:gridCol w:w="'+lt+'"/><w:gridCol w:w="'+lq+'"/></w:tblGrid>'+
+        '<w:tr><w:trPr><w:cantSplit/></w:trPr>'+
+        cell(lt,ligneChef+para(run('Groupe WhatsApp de la zone : scanner le QR code avec l’appareil photo du téléphone pour le rejoindre.',{c:GRIS,sz:17})))+
+        cell(lq,para(image(qw,2.3,2.3),{jc:'center'})+para(run('WhatsApp '+z.nom,{b:true,sz:14}),{jc:'center',av:20}))+
+        '</w:tr></w:tbl>'+para('',{ap:60});
+    }
     corps+=para(image(images[iImg++],17,9.4),{jc:'center',ap:40});
     /* passage des coureurs */
     corps+=titreSection('Passage des coureurs');
@@ -215794,6 +215805,14 @@ function produireWordZJ(etat){
   return suite().then(function(){
     if(etat) etat('QR codes des jalonneurs…');
     return qrsJalonneurs();
+  }).then(function(qrs){
+    /* QR codes des groupes WhatsApp des zones (lien d'invitation de chaque zone) */
+    qrs.__wa={};
+    return ZJ.reduce(function(pr,z,iz){
+      var l=(z.wa||'').trim();
+      if(!l) return pr;
+      return pr.then(function(){ return qrPNG(l,8); }).then(function(q){ qrs.__wa[iz]=q; });
+    },Promise.resolve()).then(function(){ return qrs; });
   }).then(function(qrs){
     if(etat) etat('Assemblage du document…');
     try{ return docxZJ(images,qrs); } finally { ZJ_RUES=null; }
@@ -216039,19 +216058,30 @@ CARTE.qrCode=qrCode;
    Verso, commun : mission, équipement, déroulé, conduite à tenir,
    contacts (responsable sécurité, antenne médicale, PC course).
 --------------------------------------------------------------- */
-var FJ_CHOIX={zone:'tous'};
+/* fiches à produire : toutes (zones null) ou celles des zones cochées
+   (indices dans ZJ, -1 = jalonneurs hors zone) */
+var FJ_CHOIX={zones:null};
 function zoneDuJalon(j){
   for(var i=0;i<ZJ.length;i++) if(zjContient(ZJ[i],j.la,j.lo)) return ZJ[i];
   return null;
 }
+function tousPostes(){
+  return JAL.map(function(j,i){ var z=zoneDuJalon(j); return {n:i+1, j:j, z:z, iz:z ? ZJ.indexOf(z) : 1e6}; });
+}
 /* postes à imprimer : rangés par zone, puis par numéro */
 function postesFiches(){
-  var l=JAL.map(function(j,i){ var z=zoneDuJalon(j); return {n:i+1, j:j, z:z, iz:z ? ZJ.indexOf(z) : 1e6}; });
-  if(FJ_CHOIX.zone!=='tous'){
-    var cible=+FJ_CHOIX.zone;
-    l=l.filter(function(p){ return cible===-1 ? !p.z : p.iz===cible; });
+  var l=tousPostes();
+  if(FJ_CHOIX.zones){
+    var Z=FJ_CHOIX.zones;
+    l=l.filter(function(p){ return Z.indexOf(p.z ? p.iz : -1)>=0; });
   }
   return l.sort(function(a,b){ return a.iz-b.iz || a.n-b.n; });
+}
+/* « zone A, zone C » pour le nom du fichier, rien quand tout est pris */
+function libelleChoixFJ(){
+  if(!FJ_CHOIX.zones) return '';
+  return FJ_CHOIX.zones.slice().sort(function(a,b){ return (a<0?1e6:a)-(b<0?1e6:b); })
+    .map(function(i){ return i<0 ? 'hors zone' : (ZJ[i] ? ZJ[i].nom : ''); }).filter(Boolean).join(', ');
 }
 /* carte resserrée sur le poste : 110 m de large, le poste cerclé et étiqueté à la couleur de sa zone ;
    ni zones ni zones sans voitures, qui teinteraient toute l'image à ce zoom */
@@ -216321,7 +216351,8 @@ function ouvrirFichesJal(){
       '<input data-fj="'+cle+'" data-i="0" type="text" placeholder="Nom (à venir)"><input data-fj="'+cle+'" data-i="1" type="text" placeholder="Téléphone"></div>'; }
     m.innerHTML='<div class="modale-in" style="width:min(720px,100%)"><h2>Fiches jalonneurs</h2>'+
       '<p class="mode">Deux fiches par feuille A4, à imprimer en <b>recto verso (bord long)</b> puis à couper au milieu. Recto : le poste (carte très resserrée, emplacement, horaires, QR code de la position, QR code du groupe WhatsApp de la zone). Verso : les consignes communes et les contacts.</p>'+
-      '<label class="mode" style="display:grid;grid-template-columns:190px 1fr;align-items:center;gap:10px;margin:0">Jalonneurs<select id="fj-zone"></select></label>'+
+      '<div class="mode" style="display:grid;grid-template-columns:190px 1fr;align-items:start;gap:10px;margin:0"><span style="padding-top:2px">Fiches à télécharger</span>'+
+        '<div id="fj-zones" style="display:flex;flex-wrap:wrap;gap:6px 16px;align-items:center"></div></div>'+
       champ('fj-prise','Prise de poste','ex. 18:15')+
       champ('fj-depart','Heure de départ','ex. 19:00')+
       champ('fj-tete','Allure du premier coureur','min:s par km')+
@@ -216329,7 +216360,7 @@ function ouvrirFichesJal(){
       champ('fj-regroupement','Point de regroupement','fin de mission','1fr')+
       '<div class="menu-titre" style="margin:4px 0 0">Contacts (verso)</div>'+
       contact('secu','Responsable sécurité')+contact('med','Antenne médicale')+contact('pc','PC course')+
-      '<div class="menu-titre" style="margin:4px 0 0">Groupes WhatsApp des zones</div>'+
+      '<div class="menu-titre" style="margin:4px 0 0">Chefs de zone et groupes WhatsApp</div>'+
       '<p class="mode" style="margin:0">Colle le lien d’invitation de chaque groupe (WhatsApp › infos du groupe › Inviter via un lien › Copier le lien) : le QR code est fabriqué à partir du lien. Sans lien, un cadre « à venir » est imprimé.</p>'+
       '<div id="fj-wa" style="display:flex;flex-direction:column;gap:6px"></div>'+
       '<p class="mode" id="fj-etat"></p>'+
@@ -216348,11 +216379,21 @@ function ouvrirFichesJal(){
     Array.prototype.slice.call(m.querySelectorAll('[data-fj]')).forEach(function(inp){
       inp.addEventListener('input',function(){ FJ[inp.dataset.fj][+inp.dataset.i]=inp.value; marquerModifie(); });
     });
-    m.querySelector('#fj-zone').addEventListener('change',function(){ FJ_CHOIX.zone=this.value; majCompteFJ(m); });
+    /* « Toutes » coche ou décoche tout ; tout coché à la main revient à « Toutes » */
+    m.querySelector('#fj-zones').addEventListener('change',function(ev){
+      var cases=Array.prototype.slice.call(m.querySelectorAll('#fj-zones input[data-fz]')), tout=m.querySelector('#fj-tout');
+      if(ev.target===tout) cases.forEach(function(c){ c.checked=tout.checked; });
+      var pris=cases.filter(function(c){ return c.checked; }).map(function(c){ return +c.dataset.fz; });
+      tout.checked=(pris.length===cases.length);
+      FJ_CHOIX.zones=tout.checked ? null : pris;
+      majCompteFJ(m);
+    });
     m.querySelector('#fj-wa').addEventListener('input',function(ev){
       var z=ZJ[+ev.target.dataset.z];
       if(!z) return;
-      z.wa=ev.target.value.trim(); zjModifiee();
+      if(ev.target.dataset.c==='chef') z.chef=ev.target.value;
+      else z.wa=ev.target.value.trim();
+      zjModifiee();
     });
     m.addEventListener('click',function(ev){ if(ev.target===m && !m.__occupe) m.hidden=true; });
     m.querySelector('#fj-non').onclick=function(){ m.hidden=true; };
@@ -216362,7 +216403,8 @@ function ouvrirFichesJal(){
       if(m.__occupe) return;
       m.__occupe=true; bt.disabled=true;
       produireFichesJal(function(t){ et.textContent=t; }).then(function(r){
-        telechargerBlob(PROJET.nomFichier+' - fiches jalonneurs - parcours '+(nomParcours()||'x')+'.docx',r.blob);
+        var lib=libelleChoixFJ();
+        telechargerBlob(PROJET.nomFichier+' - fiches jalonneurs - parcours '+(nomParcours()||'x')+(lib ? ' - '+lib : '')+'.docx',r.blob);
         et.textContent='Document Word téléchargé : '+r.n+' fiche'+(r.n>1?'s':'')+' sur '+Math.ceil(r.n/2)+' feuille'+(r.n>2?'s':'')+' A4 recto verso, '+Math.round(r.blob.size/1024)+' Ko.';
         dire('Fiches jalonneurs du parcours '+nomParcours()+' téléchargées.','ok');
       }).catch(function(e){ console.error(e); et.textContent='Document impossible à produire : '+e.message+'.'; })
@@ -216374,15 +216416,25 @@ function ouvrirFichesJal(){
   m.querySelector('#fj-prise').value=FJ.prise;
   m.querySelector('#fj-regroupement').value=FJ.regroupement;
   Array.prototype.slice.call(m.querySelectorAll('[data-fj]')).forEach(function(inp){ inp.value=FJ[inp.dataset.fj][+inp.dataset.i]||''; });
-  var sel=m.querySelector('#fj-zone');
-  sel.innerHTML='<option value="tous">Tous les jalonneurs du parcours</option>'+ZJ.map(function(z,i){ return '<option value="'+i+'">'+esc(z.nom)+' seulement</option>'; }).join('')+
-    '<option value="-1">Hors zone seulement</option>';
-  if(FJ_CHOIX.zone!=='tous' && (+FJ_CHOIX.zone>=ZJ.length)) FJ_CHOIX.zone='tous';
-  sel.value=FJ_CHOIX.zone;
+  /* une case par zone avec son nombre de fiches, et les jalonneurs hors zone s'il y en a */
+  var cpt={}, tp=tousPostes();
+  tp.forEach(function(p){ var k=p.z ? p.iz : -1; cpt[k]=(cpt[k]||0)+1; });
+  if(FJ_CHOIX.zones) FJ_CHOIX.zones=FJ_CHOIX.zones.filter(function(i){ return i===-1 ? !!cpt[-1] : i<ZJ.length; });
+  if(FJ_CHOIX.zones && FJ_CHOIX.zones.length===ZJ.length+(cpt[-1]?1:0)) FJ_CHOIX.zones=null;
+  var choix=FJ_CHOIX.zones;
+  function caseZ(i,coul,nom){
+    var on=!choix || choix.indexOf(i)>=0;
+    return '<label style="display:inline-flex;align-items:center;gap:6px"><input type="checkbox" data-fz="'+i+'"'+(on?' checked':'')+'>'+
+      (coul ? '<i style="display:inline-block;width:11px;height:11px;border-radius:2px;background:'+coul+'"></i>' : '')+esc(nom)+
+      ' <span style="opacity:.65">('+(cpt[i]||0)+')</span></label>';
+  }
+  m.querySelector('#fj-zones').innerHTML='<label style="display:inline-flex;align-items:center;gap:6px;font-weight:600"><input type="checkbox" id="fj-tout"'+(!choix?' checked':'')+'>Toutes <span style="opacity:.65;font-weight:400">('+tp.length+')</span></label>'+
+    ZJ.map(function(z,i){ return caseZ(i,z.couleur,z.nom); }).join('')+(cpt[-1] ? caseZ(-1,'','Hors zone') : '');
   var wa=m.querySelector('#fj-wa');
   wa.innerHTML=ZJ.length ? ZJ.map(function(z,i){
-    return '<label class="mode" style="display:grid;grid-template-columns:190px 1fr;align-items:center;gap:10px;margin:0"><span><i style="display:inline-block;width:11px;height:11px;border-radius:2px;margin-right:6px;background:'+z.couleur+'"></i>'+esc(z.nom)+'</span>'+
-      '<input type="text" data-z="'+i+'" placeholder="https://chat.whatsapp.com/…" value="'+esc(z.wa||'')+'"></label>';
+    return '<div class="mode" style="display:grid;grid-template-columns:120px 170px 1fr;align-items:center;gap:10px;margin:0"><span><i style="display:inline-block;width:11px;height:11px;border-radius:2px;margin-right:6px;background:'+z.couleur+'"></i>'+esc(z.nom)+'</span>'+
+      '<input type="text" data-z="'+i+'" data-c="chef" placeholder="Chef de zone" value="'+esc(z.chef||'')+'">'+
+      '<input type="text" data-z="'+i+'" data-c="wa" placeholder="https://chat.whatsapp.com/…" value="'+esc(z.wa||'')+'"></div>';
   }).join('') : '<p class="mode" style="margin:0;color:var(--creme-faible)">Aucune zone sur ce parcours.</p>';
   m.querySelector('h2').textContent='Fiches jalonneurs · parcours '+nomParcours();
   majCompteFJ(m);
