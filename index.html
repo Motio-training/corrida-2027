@@ -213591,22 +213591,71 @@ if(window.SYNCHRO && window.SYNCHRO.url){
           return lireEtat().then(function(d){ if(appliquer(d)) dire('Parcours mis à jour ('+jolieDate(d.maj)+').','ok'); });
         }).catch(function(){});
       };
-      lireEtat().then(function(d){ appliquer(d); }).catch(function(){});
+      /* première lecture : une base en veille répond en erreur quelques
+         instants ; on réessaie toutes les 5 s (puis 30 s) jusqu'à l'avoir */
+      var essaisC=0;
+      (function premiereLecture(){
+        lireEtat().then(function(d){ appliquer(d); })
+          .catch(function(){ essaisC++; setTimeout(premiereLecture, essaisC<36 ? 5000 : 30000); });
+      })();
       setInterval(verifier,30000);
       document.addEventListener('visibilitychange',function(){ if(document.visibilityState==='visible') verifier(); });
       return;
     }
 
-    /* édition : lecture au démarrage, enregistrement protégé par le code secret */
-    lireEtat().then(function(d){
-      if(appliquer(d)) dire('Travail du '+jolieDate(d.maj)+' chargé depuis la base partagée.','ok');
-    }).catch(function(){ dire('Base partagée injoignable : le travail embarqué est affiché.','err'); });
-    remplirVersionsBase();
+    /* édition : lecture au démarrage, enregistrement protégé par le code secret.
+       Tant que la base n'a pas répondu (base en veille après plusieurs jours
+       sans visite, réseau coupé…), la carte montre la copie embarquée dans la
+       page, ancienne : nouvel essai automatique, bandeau rouge, et
+       enregistrement bloqué, sinon il écraserait la base avec cette copie. */
+    var BASE={lue:false, essais:0, minut:0};
+    function dateEmbarquee(){
+      var e=window.ETAT_EMBARQUE, m=e && (e.courant||e).maj;
+      return m ? jolieDate(m) : '';
+    }
+    function bandeauBase(txt){
+      var b=document.getElementById('bandeau-base');
+      if(!txt){ if(b) b.parentNode.removeChild(b); return; }
+      if(!b){
+        b=document.createElement('div'); b.id='bandeau-base'; b.setAttribute('role','alert');
+        b.style.cssText='position:fixed;left:50%;top:10px;transform:translateX(-50%);z-index:2147483000;max-width:min(760px,calc(100vw - 24px));'+
+          'background:#B3261E;color:#fff;border:1px solid #ff8a80;border-radius:10px;padding:10px 14px;font:600 13.5px/1.4 system-ui,sans-serif;'+
+          'box-shadow:0 8px 24px rgba(0,0,0,.45);display:flex;gap:10px;align-items:center';
+        b.innerHTML='<span style="flex:1"></span><button type="button" style="font:inherit;font-size:12.5px;padding:5px 10px;border-radius:8px;border:1px solid #fff;background:transparent;color:#fff;cursor:pointer">Réessayer</button>';
+        b.querySelector('button').onclick=function(){ essayerBase(); };
+        document.body.appendChild(b);
+      }
+      b.querySelector('span').textContent=txt;
+    }
+    function essayerBase(){
+      clearTimeout(BASE.minut);
+      lireEtat().then(function(d){
+        var avant=BASE.lue, attendu=BASE.essais>0, perdu=attendu && modifie;
+        BASE.lue=true; BASE.essais=0; bandeauBase(null);
+        if(appliquer(d)) dire('Travail du '+jolieDate(d.maj)+' chargé depuis la base partagée.'+
+          (perdu ? ' Ce qui avait été modifié sur l’ancienne copie a été remplacé.' : ''),'ok');
+        else if(!avant && attendu) dire('Base partagée jointe : la carte est à jour.','ok');
+        remplirVersionsBase();
+      }).catch(function(){
+        BASE.essais++;
+        var s=BASE.essais<36 ? 5 : 30, de=dateEmbarquee();
+        bandeauBase('Base partagée injoignable : la carte montre une ANCIENNE copie'+(de ? ' (du '+de+')' : '')+
+          ', pas ton dernier travail. Enregistrement bloqué. Nouvel essai automatique toutes les '+s+' s.');
+        dire('Base partagée injoignable : ancienne copie affichée, enregistrement bloqué.','err');
+        BASE.minut=setTimeout(essayerBase,s*1000);
+      });
+    }
+    essayerBase();
 
     function lireCode(){ try{ return localStorage.getItem(CLE_CODE)||''; }catch(e){ return ''; } }
     function garderCode(c){ try{ localStorage.setItem(CLE_CODE,c); }catch(e){} }
     function oublierCode(){ try{ localStorage.removeItem(CLE_CODE); }catch(e){} }
     enregistrer=function(){
+      if(!BASE.lue){
+        dire('Enregistrement bloqué : la base partagée n’a pas encore répondu et la carte montre une ancienne copie. Nouvel essai en cours…','err');
+        essayerBase();
+        return Promise.reject({code:'base-non-lue'});
+      }
       var code=lireCode();
       if(!code){
         code=(window.prompt('Code secret pour enregistrer (demandé une seule fois sur cet ordinateur) :')||'').trim();
