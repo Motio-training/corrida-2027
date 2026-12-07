@@ -214280,6 +214280,9 @@ function imageParcoursSVG(ch){
   if(!ch.pois) jeter('c-poi');
   if(!ch.piste) jeter('c-piste');
   if(!ch.jal) jeter('c-jal');
+  /* noms des zones (récapitulatif) : tous, ceux des zones de jalonnement seulement, ou aucun */
+  if(ch.nomsZones==='aucun') jeter('c-zjal-t');
+  else if(ch.nomsZones==='jal') Array.prototype.slice.call(c.querySelectorAll('#c-zjal-t > g[data-zt="am"]')).forEach(function(g){ g.parentNode.removeChild(g); });
   if(aucunEq) jeter('c-equip');
   /* départ et arrivée : les deux pastilles de la couche d'édition, rien d'autre */
   var wp=c.querySelector('#c-wp');
@@ -214862,7 +214865,7 @@ function dessinerZJ(){
     /* étiquette au-dessus du coin le plus haut */
     var h=0; P.forEach(function(q,i){ if(q[1]<P[h][1]) h=i; });
     var txt=z.nom.toUpperCase(), lg=Math.max(40,txt.length*7.4+16);
-    var g=el('g',{opacity:pale?0.6:1});
+    var g=el('g',{opacity:pale?0.6:1, 'data-zt':z.am?'am':'jal'});
     g.appendChild(el('rect',{x:(-lg/2).toFixed(1), y:-29, width:lg.toFixed(1), height:20, rx:4, fill:z.couleur, stroke:'#0B1019','stroke-width':1.6}));
     var t=el('text',{x:0, y:-14.6, 'text-anchor':'middle', 'font-family':'Oswald, Arial Narrow, sans-serif', 'font-size':12.5, 'font-weight':600,
       'letter-spacing':0.6, fill:zjEncre(z.couleur)});
@@ -215410,11 +215413,12 @@ setTimeout(function(){
 
 /* ---------------- récapitulatif Word ---------------- */
 var ZJ_RUES=null;
-var ZJ_WORD={fond:'dessin', dotation:'Gilet haute visibilité, lampe', synthese:true};
+var ZJ_WORD={fond:'dessin', dotation:'Gilet haute visibilité, lampe', synthese:true, noms:'tous'};
 (function(){
   try{
     var s=JSON.parse(localStorage.getItem('corrida-zones-word')||'{}');
     if(['dessin','sombre','plan','sat'].indexOf(s.fond)>=0) ZJ_WORD.fond=s.fond;
+    if(['tous','jal','aucun'].indexOf(s.noms)>=0) ZJ_WORD.noms=s.noms;
     if(typeof s.dotation==='string') ZJ_WORD.dotation=s.dotation;
     if(typeof s.synthese==='boolean') ZJ_WORD.synthese=s.synthese;
   }catch(e){}
@@ -215554,7 +215558,7 @@ function zjChoixImage(cadre,focus){
   var f=ZJ_WORD.fond;
   return {fRues:true, fBati:true, fVeg:true, fEau:true, fEmprise:true, fRail:true, fNoms:true,
     plan:false, sat:(f==='sat'), trace:true, halo:true, fleches:true, km:true, da:true, autres:false,
-    jal:true, jalNum:true, bar:true, rub:true, mat:true, veh:true, pol:true, zones:true, pois:false, piste:false,
+    jal:true, jalNum:true, bar:true, rub:true, mat:true, veh:true, pol:true, zones:true, nomsZones:ZJ_WORD.noms, pois:false, piste:false,
     cTitre:false, cChiffres:false, cEchelle:true, cNord:true,
     clair:(f==='dessin' || f==='plan'), dessin:(f==='dessin'), couleur:'', cadre:cadre, taille:focus ? 1.3 : 1,
     retouche:(focus && (f==='dessin' || f==='sombre')) ? zjRetoucheFond(f==='dessin',cadre,1.7) : null};
@@ -215810,6 +215814,10 @@ function ouvrirWordZJ(){
       '<div class="mode" style="display:flex;flex-wrap:wrap;gap:6px 16px;align-items:center"><span class="menu-titre" style="margin:0">Fond des cartes</span>'+
       '<label><input type="radio" name="zw-fond" value="dessin"> Dessin clair</label><label><input type="radio" name="zw-fond" value="sombre"> Dessin sombre</label>'+
       '<label><input type="radio" name="zw-fond" value="plan"> Plan OpenStreetMap</label><label><input type="radio" name="zw-fond" value="sat"> Satellite</label></div>'+
+      '<div class="mode" style="display:flex;flex-wrap:wrap;gap:6px 16px;align-items:center"><span class="menu-titre" style="margin:0">Noms des zones sur les plans</span>'+
+      '<label><input type="radio" name="zw-noms" value="tous"> Tous</label>'+
+      '<label title="Retire les noms du parking, du village, des zones fermées… qui se superposent, au départ par exemple"><input type="radio" name="zw-noms" value="jal"> Zones de jalonnement seulement</label>'+
+      '<label><input type="radio" name="zw-noms" value="aucun"> Aucun</label></div>'+
       '<label class="mode" style="display:flex;gap:8px;align-items:center;margin:0"><input type="checkbox" id="zw-synthese"> Page de synthèse (vue d’ensemble, tableau de toutes les zones, contrôle des jalonneurs hors zone)</label>'+
       '<p class="mode" id="zw-etat"></p>'+
       '<div class="modale-actions"><button id="zw-ok" class="primaire">Télécharger (.docx)</button><button id="zw-non">Fermer</button></div></div>';
@@ -215824,6 +215832,9 @@ function ouvrirWordZJ(){
     });
     Array.prototype.slice.call(m.querySelectorAll('input[name="zw-fond"]')).forEach(function(r){
       r.addEventListener('change',function(){ if(r.checked){ ZJ_WORD.fond=r.value; retenirWordZJ(); } });
+    });
+    Array.prototype.slice.call(m.querySelectorAll('input[name="zw-noms"]')).forEach(function(r){
+      r.addEventListener('change',function(){ if(r.checked){ ZJ_WORD.noms=r.value; retenirWordZJ(); } });
     });
     m.querySelector('#zw-synthese').addEventListener('change',function(){ ZJ_WORD.synthese=this.checked; retenirWordZJ(); });
     m.addEventListener('click',function(ev){ if(ev.target===m && !m.__occupe) m.hidden=true; });
@@ -215844,6 +215855,7 @@ function ouvrirWordZJ(){
   }
   Object.keys(m.__cles).forEach(function(k2){ m.querySelector('#'+m.__cles[k2]).value=RUES_HOR[k2]; });
   Array.prototype.slice.call(m.querySelectorAll('input[name="zw-fond"]')).forEach(function(r){ r.checked=(r.value===ZJ_WORD.fond); });
+  Array.prototype.slice.call(m.querySelectorAll('input[name="zw-noms"]')).forEach(function(r){ r.checked=(r.value===ZJ_WORD.noms); });
   m.querySelector('#zw-synthese').checked=ZJ_WORD.synthese;
   m.querySelector('h2').textContent='Récapitulatif des zones · parcours '+nomParcours();
   m.querySelector('#zw-etat').textContent=ZJ.length ? ZJ.length+' zone'+(ZJ.length>1?'s':'')+' sur ce parcours.' : 'Aucune zone sur ce parcours : Ajouter › Zone de jalonnement.';
