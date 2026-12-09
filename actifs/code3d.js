@@ -8798,6 +8798,9 @@ function brancherEquip(){
   vue.addEventListener('pointerdown',function(e){
     if(e.button===2 && EQ.mode){ e.preventDefault(); annulerEtapeEquip(); e.stopImmediatePropagation(); return; }
     if(e.button!==0) return;
+    /* en pose, un tapis ou le boîtier de chrono sous le pointeur se saisit quand même :
+       pas de barrière posée, le glissé des véhicules le prend (chronoSousPointeur51) */
+    if(EQ.mode && VUE!=='jal' && !viser(e) && chronoSousPointeur51(e)) return;
     bas={x:e.clientX, y:e.clientY, id:e.pointerId};
     /* en pose, un clic sur un jalonneur pose quand même au sol au lieu de le déplacer */
     if(EQ.mode && VUE!=='jal' && viser(e)){ e.stopImmediatePropagation(); return; }
@@ -8835,7 +8838,7 @@ function brancherEquip(){
       apercuDeplacement(D.s,q.x-D.c.x,q.z-D.c.z);
       return;
     }
-    if(!EQ.mode || VUE==='jal') return;
+    if(!EQ.mode || VUE==='jal' || (VM.drag && VM.drag.id===e.pointerId)) return;
     var now=performance.now();
     if(now-EQ.tm<45) return;
     EQ.tm=now;
@@ -10247,8 +10250,9 @@ function brancherVehicules(){
       if(e.button===0){ bas={x:e.clientX, y:e.clientY, id:e.pointerId}; if(viser(e)) e.stopImmediatePropagation(); }
       return;
     }
-    if(e.button!==0 || EQ.mode || VUE==='jal' || viser(e)) return;
-    var v=viserVeh(e);
+    if(e.button!==0 || VUE==='jal' || viser(e)) return;
+    /* pendant la pose de barrières, seuls le tapis et le boîtier de chrono se saisissent */
+    var v=EQ.mode ? chronoSousPointeur51(e) : viserVeh(e);
     if(!v) return;
     e.stopImmediatePropagation();
     VM.drag={v:v, x0:e.clientX, y0:e.clientY, id:e.pointerId, bouge:false, t:0, p:null};
@@ -33038,6 +33042,12 @@ placerObjVeh=function(o,v){
   if(v.t==='tapis_chrono' || v.t==='boitier_chrono') o.position.y=hauteurPose51(v);
   if(v.t==='tapis_chrono'){ try{ draperTapis51(o); }catch(e){ console.warn('tapis :',e); } }
 };
+/* tapis ou boîtier de chrono sous le pointeur : se saisissent aussi pendant la pose de barrières */
+function chronoSousPointeur51(e){
+  if(typeof VM==='undefined' || !VM.pret || !VM.objs || !VM.objs.size) return null;
+  var v=viserVeh(e);
+  return (v && (v.t==='tapis_chrono' || v.t==='boitier_chrono')) ? v : null;
+}
 /* ---------- les fils ---------- */
 function prise3D51(v,k,n){
   /* k-ième fil sur ce matériel (n en tout) : prises du boîtier côte à côte */
