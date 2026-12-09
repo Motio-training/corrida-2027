@@ -212231,7 +212231,7 @@ function dessinerVehiculesCarte(){
     });
     gEquip.appendChild(p);
     /* chevron à l'avant du véhicule (une pancarte dessine sa propre flèche) */
-    if(v.t==='pancarte') return;
+    if(v.t==='pancarte' || PRISES51[v.t]) return;
     var l=T.L/2, fx=ux*(l-0.4), fz=uz*(l-0.4), bx=ux*(l-2.4), bz=uz*(l-2.4), px=-uz*T.W*0.3, pz=ux*T.W*0.3;
     function pt(dx,dz){ var q=vPoint(v,dx,dz); return X(q[1]).toFixed(1)+' '+Y(q[0]).toFixed(1); }
     gEquip.appendChild(el('path',{d:'M'+pt(bx+px,bz+pz)+'L'+pt(fx,fz)+'L'+pt(bx-px,bz-pz),fill:'none',stroke:'#F4F4F0',
@@ -212265,10 +212265,11 @@ majOutilsEq=(function(orig){
   return function(){
     if(!SELC || SELC.type!=='v') return orig();
     var s=SELC, geo=(orientationEquip(s)+90)%360;
-    var h='<div class="l"><b>🪖 '+VEH_TYPES[s.o.t].nom+'</b><small>orientation '+geo+'°</small><span style="flex:1"></span><button data-a="fermer" title="Désélectionner (Échap)">✕</button></div>'+
+    var chrono=(s.o.t==='tapis_chrono'||s.o.t==='boitier_chrono');
+    var h='<div class="l"><b>'+(s.o.t==='tapis_chrono'?'⬛ ':s.o.t==='boitier_chrono'?'🟧 ':'🪖 ')+VEH_TYPES[s.o.t].nom+'</b><small>orientation '+geo+'°</small><span style="flex:1"></span><button data-a="fermer" title="Désélectionner (Échap)">✕</button></div>'+
       '<div class="l"><button data-a="rg" title="Tourner de 15° (Maj+R)">⟲ 15°</button><button data-a="rd" title="Tourner de 15° (R)">15° ⟳</button><button data-a="r90">⟂ 90°</button>'+
       '<button data-a="suppr" class="danger">Supprimer (Suppr)</button></div>'+
-      '<small>Glisse pour déplacer. Les véhicules se posent depuis la vue 3D (bouton Véhicules).</small>';
+      '<small>'+(chrono ? 'Glisse pour déplacer, R pour tourner : les fils branchés suivent.' : 'Glisse pour déplacer. Les véhicules se posent depuis la vue 3D (bouton Véhicules).')+'</small>';
     if(outilsEq.__h!==h){ outilsEq.innerHTML=h; outilsEq.__h=h; }
     outilsEq.hidden=false;
   };
@@ -212530,12 +212531,16 @@ var GRI=[], POR=[], GRI_LU=false;
 function griDepuis(o){
   var F=(o && o.p)||[], pts=[];
   for(var i=0;i+1<F.length;i+=2) pts.push([+F[i],+F[i+1]]);
-  return {pts:pts, h:(+(o && o.h)||2)};
+  var g={pts:pts, h:(+(o && o.h)||2)};
+  if(o && /^[nseo]$/.test(o.ouv||'')) g.ouv=o.ouv;
+  return g;
 }
 function griVers(g){
   var f=[];
   g.pts.forEach(function(p){ f.push(+(+p[0]).toFixed(6), +(+p[1]).toFixed(6)); });
-  return {p:f, h:g.h};
+  var o={p:f, h:g.h};
+  if(g.ouv) o.ouv=g.ouv;
+  return o;
 }
 paquet=(function(orig){ return function(){
   var p=orig();
@@ -212555,6 +212560,81 @@ chargerEtat=(function(orig){
 })(chargerEtat);
 CARTE.grillages=function(){ return GRI; };
 CARTE.portails=function(){ return POR; };
+/* <donnees51> */
+/* Chronométrage au sol (9 déc. 2026) : tapis de détection et boîtier
+   d'acquisition, posés, déplacés et tournés comme les véhicules (type dans
+   vehicules), reliés par des fils. Clé fils du paquet, par parcours comme
+   les véhicules : [{p:[la,lo,la,lo…]}], du boîtier vers un tapis. Un bout
+   de fil posé sur une prise suit le matériel quand on le déplace ou le
+   tourne. Prise du tapis : à son bout -x ; du boîtier : sur sa face +x. */
+ZONE_TYPES.tapis_chrono=VEH_TYPES.tapis_chrono={nom:'Tapis de détection', L:2.0, W:0.6, coul:'#2A2D33'};
+ZONE_TYPES.boitier_chrono=VEH_TYPES.boitier_chrono={nom:'Boîtier d’acquisition', L:0.56, W:0.42, coul:'#F07818'};
+var PRISES51={tapis_chrono:[-0.95,0], boitier_chrono:[0.29,0]};
+var FILS=[], FILS_LU=false;
+function prise51(v){
+  var c=v && PRISES51[v.t];
+  if(!c) return null;
+  var a=v.ang*Math.PI/180, ux=Math.cos(a), uz=Math.sin(a);
+  return vPoint(v, ux*c[0]-uz*c[1], uz*c[0]+ux*c[1]);
+}
+function filDepuis(o){
+  var F=(o && o.p)||[], pts=[];
+  for(var i=0;i+1<F.length;i+=2) pts.push([+F[i],+F[i+1]]);
+  return {pts:pts};
+}
+function filVers(f){
+  var p=[];
+  f.pts.forEach(function(q){ p.push(+(+q[0]).toFixed(7), +(+q[1]).toFixed(7)); });
+  return {p:p};
+}
+/* bouts libres : accrochés à la prise la plus proche (moins de 1,2 m) */
+function accrocherFil51(f){
+  if(!f.a) f.a=[undefined,undefined];
+  [0,1].forEach(function(k){
+    if(f.a[k]!==undefined) return;
+    var q=f.pts[k ? f.pts.length-1 : 0], best=null, bd=1.2;
+    VEH.forEach(function(v){
+      var p=prise51(v); if(!p) return;
+      var d=metresEntre(q,p);
+      if(d<bd){ bd=d; best=v; }
+    });
+    f.a[k]=best;
+  });
+}
+/* chaque bout accroché rejoint la prise de son matériel */
+function suivreFils51(){
+  FILS.forEach(function(f){
+    if(f.pts.length<2) return;
+    accrocherFil51(f);
+    [0,1].forEach(function(k){
+      var v=f.a[k];
+      if(!v) return;
+      if(VEH.indexOf(v)<0){ f.a[k]=null; return; }
+      f.pts[k ? f.pts.length-1 : 0]=prise51(v);
+    });
+  });
+}
+paquet=(function(orig){ return function(){
+  var p=orig();
+  if(FILS_LU || FILS.length){ suivreFils51(); p.fils=FILS.map(filVers); }
+  return p;
+}; })(paquet);
+chargerEtat=(function(orig){
+  return function(data,refRef){
+    if(!data) return orig(data,refRef);
+    var avant=FILS, avantLu=FILS_LU;
+    FILS=Array.isArray(data.fils) ? data.fils.map(filDepuis).filter(function(f){ return f.pts.length>=2; }) : [];
+    FILS_LU=Array.isArray(data.fils);
+    var ok=orig(data,refRef);
+    if(!ok){ FILS=avant; FILS_LU=avantLu; }
+    return ok;
+  };
+})(chargerEtat);
+etatEquip=(function(orig){ return function(){ var o=JSON.parse(orig()); suivreFils51(); o.f=FILS.map(filVers); return JSON.stringify(o); }; })(etatEquip);
+restaurerEquip=(function(orig){ return function(s){ var o=JSON.parse(s); FILS=(o.f||[]).map(filDepuis); orig(s); }; })(restaurerEquip);
+CARTE.fils=function(){ suivreFils51(); return FILS; };
+CARTE.prisesFil=function(){ return PRISES51; };
+/* </donnees51> */
 
 var ZSV=[];
 paquet=(function(orig){ return function(){ var p=orig(); p.zones_sans_voiture=ZSV.map(function(z){ return z.slice(); }); return p; }; })(paquet);
@@ -218423,6 +218503,18 @@ dessinerVehiculesCarte=(function(orig){
 function longueur50(g){ var L=0; for(var i=1;i<g.pts.length;i++) L+=metresEntre(g.pts[i-1],g.pts[i]); return L; }
 function chemin50(g){ return g.pts.map(function(p,i){ return (i?'L':'M')+X(p[1]).toFixed(1)+' '+Y(p[0]).toFixed(1); }).join(''); }
 function hauteurTexte50(h){ return (+h).toFixed(2).replace('.',','); }
+/* battants d'un portail ouvert (g.ouv), rabattus à 90° sur leurs poteaux, en chemin SVG */
+function battantsOuverts51(g){
+  if(!g.ouv || g.pts.length<2) return null;
+  var a=g.pts[0], b=g.pts[g.pts.length-1];
+  var ax=a[1]*EQ_MLON, az=-a[0]*EQ_MLAT, bx=b[1]*EQ_MLON, bz=-b[0]*EQ_MLAT, L=Math.hypot(bx-ax,bz-az);
+  if(L<0.3) return null;
+  var ux=(bx-ax)/L, uz=(bz-az)/L, n=[-uz,ux], v={n:[0,-1], s:[0,1], e:[1,0], o:[-1,0]}[g.ouv];
+  if(!v) return null;
+  if(n[0]*v[0]+n[1]*v[1]<0) n=[-n[0],-n[1]];
+  function pt(p,d){ return X(p[1]+n[0]*d/EQ_MLON).toFixed(1)+' '+Y(p[0]-n[1]*d/EQ_MLAT).toFixed(1); }
+  return 'M'+pt(a,0)+'L'+pt(a,L/2)+'M'+pt(b,0)+'L'+pt(b,L/2);
+}
 dessinerEquip=(function(orig){
   return function(){
     orig();
@@ -218437,10 +218529,15 @@ dessinerEquip=(function(orig){
       p.appendChild(tt); poser(p);
     });
     POR.forEach(function(g){
-      var dd=chemin50(g);
-      poser(el('path',{d:dd,fill:'none',stroke:'#0B1019','stroke-width':8,'vector-effect':'non-scaling-stroke','stroke-linecap':'butt','pointer-events':'none'}));
+      var dd=chemin50(g), bat=battantsOuverts51(g);
+      if(bat){
+        /* portail ouvert : passage en pointillés, battants rabattus de leur côté */
+        poser(el('path',{d:dd,fill:'none',stroke:'#E0453A','stroke-width':2,'stroke-dasharray':'4 4','vector-effect':'non-scaling-stroke','pointer-events':'none'}));
+        poser(el('path',{d:bat,fill:'none',stroke:'#0B1019','stroke-width':8,'vector-effect':'non-scaling-stroke','stroke-linecap':'butt','pointer-events':'none'}));
+        dd=bat;
+      } else poser(el('path',{d:dd,fill:'none',stroke:'#0B1019','stroke-width':8,'vector-effect':'non-scaling-stroke','stroke-linecap':'butt','pointer-events':'none'}));
       var p=el('path',{d:dd,fill:'none',stroke:'#E0453A','stroke-width':5,'vector-effect':'non-scaling-stroke','stroke-linecap':'butt','pointer-events':'stroke'});
-      var tt=el('title',{}); tt.textContent='Portail de '+String(Math.round(longueur50(g)*10)/10).replace('.',',')+' m dans le grillage ('+hauteurTexte50(g.h)+' m de haut).';
+      var tt=el('title',{}); tt.textContent='Portail de '+String(Math.round(longueur50(g)*10)/10).replace('.',',')+' m dans le grillage ('+hauteurTexte50(g.h)+' m de haut)'+(bat ? ', ouvert vers le '+{n:'nord',s:'sud',e:'est',o:'ouest'}[g.ouv]+'.' : '.');
       p.appendChild(tt); poser(p);
     });
   };
@@ -218481,7 +218578,7 @@ majOutilsEq=(function(orig){
       inp.addEventListener('input',function(){ var w=row.__v; if(!w) return; w.txt=inp.value.trim(); majEquip(); marquerModifie(); });
       inp.addEventListener('change',function(){ memoriserEquip(); });
       sel.addEventListener('change',function(){ var w=row.__v; if(!w) return; w.fl=sel.value; majEquip(); marquerModifie(); memoriserEquip(); });
-      var info=outilsEq.querySelector('small');
+      var info=outilsEq.querySelector(':scope > small');
       outilsEq.insertBefore(row,info||null);
     }
     row.__v=v;
@@ -218523,6 +218620,263 @@ setTimeout(function(){
 try{ majEquip(); }catch(e){ console.warn('marche50 :',e); }
 })();
 /* </marche50> */
+/* <chrono51> -------------------------------------------------------
+   Tapis de détection, boîtier d'acquisition et fils sur la carte
+   (9 déc. 2026). Types et données (FILS) avant ed_app10, avec GRI.
+   Un fil sélectionné montre ses points : on les glisse pour le faire
+   passer ailleurs, les + en ajoutent, clic droit en retire un. Ses bouts
+   suivent la prise du tapis et du boîtier ; un bout lâché à moins de
+   1,5 m d'une prise s'y accroche.
+--------------------------------------------------------------- */
+(function(){
+ZONE_MATERIEL.push('tapis_chrono','boitier_chrono');
+var NOM51={tapis_chrono:'Tapis de détection', boitier_chrono:'Boîtier d’acquisition'};
+var GLISSE51=null;
+
+function longueurFil51(f){ var L=0; for(var i=1;i<f.pts.length;i++) L+=metresEntre(f.pts[i-1],f.pts[i]); return L; }
+function cheminFil51(f){ return f.pts.map(function(p,i){ return (i?'L':'M')+X(p[1]).toFixed(2)+' '+Y(p[0]).toFixed(2); }).join(''); }
+function metres51(m){ return m<10 ? String(Math.round(m*10)/10).replace('.',',') : String(Math.round(m)); }
+/* point de taille fixe à l'écran quel que soit le zoom (trait arrondi d'un tracé presque nul) */
+function point51(x,y,larg,coul,att){
+  return el('path',Object.assign({d:'M'+x.toFixed(3)+' '+y.toFixed(3)+'l0.0001 0', fill:'none', stroke:coul, 'stroke-width':larg,
+    'stroke-linecap':'round', 'vector-effect':'non-scaling-stroke', 'pointer-events':'none'},att||{}));
+}
+
+/* la prise du tapis et du boîtier : un point orange (tapis) ou noir (boîtier) */
+dessinerVehiculesCarte=(function(orig){
+  return function(){
+    orig();
+    if(!gEquip) return;
+    VEH.forEach(function(v){
+      if(!PRISES51[v.t]) return;
+      var p=prise51(v), x=X(p[1]), y=Y(p[0]);
+      gEquip.appendChild(point51(x,y,7,'#0B1019'));
+      gEquip.appendChild(point51(x,y,4.5,v.t==='tapis_chrono' ? '#F07818' : '#E8EDF5'));
+    });
+  };
+})(dessinerVehiculesCarte);
+
+/* ---------- les fils, par-dessus le reste ---------- */
+dessinerEquip=(function(orig){
+  return function(){
+    orig();
+    if(!gEquip) return;
+    suivreFils51();
+    var sel=(SELC && SELC.type==='f') ? SELC.o : null;
+    FILS.forEach(function(f){
+      if(f.pts.length<2) return;
+      var dd=cheminFil51(f);
+      if(f===sel) gEquip.appendChild(el('path',{d:dd,fill:'none',stroke:'#F2B33D','stroke-opacity':0.6,'stroke-width':11,'vector-effect':'non-scaling-stroke','stroke-linejoin':'round','stroke-linecap':'round','pointer-events':'none'}));
+      gEquip.appendChild(el('path',{d:dd,fill:'none',stroke:'#F07818','stroke-width':4.5,'vector-effect':'non-scaling-stroke','stroke-linejoin':'round','stroke-linecap':'round','pointer-events':'none'}));
+      gEquip.appendChild(el('path',{d:dd,fill:'none',stroke:'#15171A','stroke-width':2,'vector-effect':'non-scaling-stroke','stroke-linejoin':'round','stroke-linecap':'round','pointer-events':'none'}));
+      var zone=el('path',{d:dd,fill:'none',stroke:'transparent','stroke-width':14,'vector-effect':'non-scaling-stroke','stroke-linejoin':'round','stroke-linecap':'round','pointer-events':'stroke',style:'cursor:pointer'});
+      var tt=el('title',{}); tt.textContent='Fil du boîtier au tapis, '+metres51(longueurFil51(f))+' m. Clic pour le sélectionner et déplacer ses points, clic droit pour le retirer.';
+      zone.appendChild(tt);
+      zone.addEventListener('pointerdown',function(ev){
+        if(ev.button!==0) return;
+        ev.preventDefault(); ev.stopPropagation(); ignorerClic=true;
+        selectionnerC({type:'f', o:f});
+      });
+      zone.addEventListener('contextmenu',function(ev){
+        ev.preventDefault(); ev.stopPropagation();
+        retirerFil51(f); dire('Fil retiré.','');
+      });
+      gEquip.appendChild(zone);
+    });
+    if(!sel || FILS.indexOf(sel)<0) return;
+    /* poignées : + au milieu de chaque tronçon, puis les points */
+    for(var i=1;i<sel.pts.length;i++){
+      var a=sel.pts[i-1], b=sel.pts[i], mx=(X(a[1])+X(b[1]))/2, my=(Y(a[0])+Y(b[0]))/2;
+      poignee51(sel,i,mx,my,true);
+    }
+    sel.pts.forEach(function(p,k){ poignee51(sel,k,X(p[1]),Y(p[0]),false); });
+  };
+})(dessinerEquip);
+
+function poignee51(f,k,x,y,milieu){
+  var bout=!milieu && (k===0 || k===f.pts.length-1), accroche=bout && f.a && f.a[k ? 1 : 0];
+  var d=milieu ? 9 : 13;
+  gEquip.appendChild(point51(x,y,d+2.5,'#0B1019'));
+  var c=point51(x,y,d,milieu ? '#C9A24A' : (accroche ? '#F07818' : '#FFFFFF'),{'pointer-events':'stroke', style:'cursor:'+(milieu ? 'copy' : 'move')});
+  var tt=el('title',{});
+  tt.textContent=milieu ? 'Glisse pour ajouter un point ici.'
+    : (bout ? (accroche ? 'Bout accroché à la prise : il la suit. Glisse-le pour le décrocher.' : 'Bout libre : lâche-le près d’une prise (tapis ou boîtier) pour l’y accrocher.')
+            : 'Glisse pour déplacer ce point, clic droit pour l’enlever.');
+  c.appendChild(tt);
+  c.addEventListener('pointerdown',function(ev){
+    if(ev.button!==0) return;
+    ev.preventDefault(); ev.stopPropagation(); ignorerClic=true;
+    var i=k;
+    if(milieu){ var a=f.pts[k-1], b=f.pts[k]; f.pts.splice(k,0,[(a[0]+b[0])/2,(a[1]+b[1])/2]); i=k; }
+    GLISSE51={f:f, i:i, bouge:milieu, x0:ev.clientX, y0:ev.clientY, id:ev.pointerId};
+    try{ svg.setPointerCapture(ev.pointerId); }catch(er){}
+    if(milieu) dessinerEquip();
+  });
+  if(!milieu && !bout) c.addEventListener('contextmenu',function(ev){
+    ev.preventDefault(); ev.stopPropagation();
+    f.pts.splice(k,1); majEquip(); marquerModifie(); memoriserEquip();
+  });
+  gEquip.appendChild(c);
+}
+svg.addEventListener('pointermove',function(ev){
+  var g=GLISSE51;
+  if(!g || ev.pointerId!==g.id) return;
+  if(!g.bouge && Math.hypot(ev.clientX-g.x0,ev.clientY-g.y0)<3) return;
+  g.bouge=true;
+  ev.preventDefault(); ev.stopPropagation();
+  var w=toWorld(ev), n=g.f.pts.length;
+  g.f.pts[g.i]=[versLat(w.y),versLon(w.x)];
+  if(g.f.a && (g.i===0 || g.i===n-1)) g.f.a[g.i ? 1 : 0]=null;
+  dessinerEquip();
+},true);
+function finGlisse51(ev){
+  var g=GLISSE51;
+  if(!g || ev.pointerId!==g.id) return;
+  GLISSE51=null;
+  try{ svg.releasePointerCapture(ev.pointerId); }catch(er){}
+  if(!g.bouge) return;
+  var n=g.f.pts.length, k=(g.i===0) ? 0 : (g.i===n-1 ? 1 : -1);
+  if(k>=0){
+    var q=g.f.pts[g.i], best=null, bd=1.5;
+    VEH.forEach(function(v){ var p=prise51(v); if(!p) return; var d=metresEntre(q,p); if(d<bd){ bd=d; best=v; } });
+    g.f.a[k]=best;
+    if(best) dire('Bout du fil accroché à la prise du '+(best.t==='tapis_chrono' ? 'tapis' : 'boîtier')+'.','ok');
+  }
+  majEquip(); marquerModifie(); memoriserEquip();
+}
+svg.addEventListener('pointerup',finGlisse51,true);
+svg.addEventListener('pointercancel',finGlisse51,true);
+
+function retirerFil51(f){
+  var i=FILS.indexOf(f);
+  if(i>=0) FILS.splice(i,1);
+  if(SELC && SELC.o===f) SELC=null;
+  majEquip(); marquerModifie(); memoriserEquip();
+}
+/* fil du boîtier vers le tapis, avec un point au milieu pour le façonner */
+function nouveauFil51(b,t){
+  var p=prise51(b), q=prise51(t);
+  var f={pts:[p,[(p[0]+q[0])/2,(p[1]+q[1])/2],q], a:[b,t]};
+  FILS.push(f);
+  return f;
+}
+function tapisRelie51(t){ suivreFils51(); return FILS.some(function(f){ return f.a && (f.a[0]===t || f.a[1]===t); }); }
+/* chaque tapis sans fil est relié au boîtier le plus proche (40 m au plus) */
+function relierTapis51(seulement){
+  var B=VEH.filter(function(v){ return v.t==='boitier_chrono'; }), n=0;
+  if(!B.length) return 0;
+  VEH.forEach(function(t){
+    if(t.t!=='tapis_chrono' || (seulement && seulement.indexOf(t)<0) || tapisRelie51(t)) return;
+    var best=null, bd=40;
+    B.forEach(function(b){ var d=metresEntre([b.la,b.lo],[t.la,t.lo]); if(d<bd){ bd=d; best=b; } });
+    if(best){ nouveauFil51(best,t); n++; }
+  });
+  return n;
+}
+
+/* ---------- la sélection de la carte connaît les fils ---------- */
+validerSelC=(function(orig){ return function(){ if(SELC && SELC.type==='f'){ if(FILS.indexOf(SELC.o)<0) SELC=null; return; } orig(); }; })(validerSelC);
+supprimerEquip=(function(orig){ return function(s){ if(s && s.type==='f'){ retirerFil51(s.o); return; } orig(s); }; })(supprimerEquip);
+tournerEquip=(function(orig){ return function(s,d){ if(s && s.type==='f') return; orig(s,d); }; })(tournerEquip);
+majOutilsEq=(function(orig){
+  return function(){
+    var row=outilsEq.querySelector('.l-chrono51');
+    if(SELC && SELC.type==='f'){
+      var f=SELC.o, n=f.pts.length-2;
+      var h='<div class="l"><b>〰 Fil du boîtier au tapis, '+metres51(longueurFil51(f))+' m</b><span style="flex:1"></span><button data-a="fermer" title="Désélectionner (Échap)">✕</button></div>'+
+        '<div class="l">'+(n>0 ? '<button data-a="redresser51">Redresser ('+n+' point'+(n>1?'s':'')+' en moins)</button>' : '')+
+        '<button data-a="suppr" class="danger">Supprimer le fil (Suppr)</button></div>'+
+        '<small>Glisse les points blancs pour faire passer le fil où tu veux, les + en ajoutent, clic droit sur un point pour l’enlever. Les bouts orange suivent le tapis et le boîtier.</small>';
+      if(outilsEq.__h!==h){ outilsEq.innerHTML=h; outilsEq.__h=h; }
+      outilsEq.hidden=false;
+      return;
+    }
+    orig();
+    if(!SELC || SELC.type!=='v' || !PRISES51[SELC.o.t]){ if(row) row.remove(); return; }
+    var v=SELC.o, boites=VEH.some(function(w){ return w.t==='boitier_chrono'; }), libres;
+    if(v.t==='tapis_chrono') libres=!tapisRelie51(v) && boites;
+    else libres=VEH.some(function(w){ return w.t==='tapis_chrono' && !tapisRelie51(w); });
+    var html=libres ? '<button data-a="relier51" class="fort">〰 '+(v.t==='tapis_chrono' ? 'Relier au boîtier' : 'Relier les tapis sans fil')+'</button>' : '';
+    if(!row){
+      row=document.createElement('div'); row.className='l l-chrono51';
+      var info=outilsEq.querySelector(':scope > small');
+      outilsEq.insertBefore(row,info||null);
+    }
+    if(row.__h!==html){ row.innerHTML=html; row.__h=html; }
+    row.hidden=!html;
+  };
+})(majOutilsEq);
+outilsEq.addEventListener('click',function(ev){
+  var b=ev.target.closest ? ev.target.closest('button') : null;
+  if(!b || !SELC) return;
+  if(b.dataset.a==='redresser51' && SELC.type==='f'){
+    var f=SELC.o; f.pts=[f.pts[0],f.pts[f.pts.length-1]];
+    majEquip(); marquerModifie(); memoriserEquip();
+  } else if(b.dataset.a==='relier51' && SELC.type==='v'){
+    var n=relierTapis51(SELC.o.t==='tapis_chrono' ? [SELC.o] : null);
+    majEquip(); marquerModifie(); memoriserEquip();
+    dire(n ? (n>1 ? n+' fils posés' : 'Fil posé')+' du boîtier au tapis. Clique sur un fil pour le faire passer ailleurs.' : 'Aucun tapis à relier à moins de 40 m d’un boîtier.', n ? 'ok' : '');
+  }
+});
+
+/* ---------- bilan ---------- */
+majEquip=(function(orig){
+  return function(){
+    orig();
+    var nt=0, nb=0, s=[];
+    VEH.forEach(function(v){ if(v.t==='tapis_chrono') nt++; else if(v.t==='boitier_chrono') nb++; });
+    if(nt) s.push(nt+' tapis de détection');
+    if(nb) s.push(nb+' boîtier'+(nb>1?'s':'')+' d’acquisition');
+    if(FILS.length){ var L=0; FILS.forEach(function(f){ L+=longueurFil51(f); }); s.push(FILS.length+' fil'+(FILS.length>1?'s':'')+' ('+metres51(L)+' m)'); }
+    if(!s.length) return;
+    var tn=pVeh.firstChild, ajout=s.join(', ').replace(/^./,function(c){ return c.toUpperCase(); })+'.';
+    if(tn && tn.nodeType===3 && tn.data.trim()) tn.data=tn.data.replace(/\.\s*$/,'')+' · '+ajout.replace(/^./,function(c){ return c.toLowerCase(); });
+    else pVeh.insertBefore(document.createTextNode(ajout),pVeh.firstChild);
+    pVeh.hidden=false;
+  };
+})(majEquip);
+
+/* ---------- pose depuis le menu Ajouter ---------- */
+/* un tapis se pose en travers du tracé le plus proche */
+function angleTravers51(la,lo){
+  var T=CARTE.traceDense ? CARTE.traceDense() : [], bi=-1, bd=60;
+  for(var i=1;i<T.length;i++){ var d=metresEntre([la,lo],[T[i].la,T[i].lo]); if(d<bd){ bd=d; bi=i; } }
+  if(bi<0) return 0;
+  var a=T[bi-1], b=T[bi], dx=(b.lo-a.lo)*EQ_MLON, dz=-(b.la-a.la)*EQ_MLAT;
+  return ((Math.round(Math.atan2(dz,dx)*180/Math.PI+90)%360)+360)%360;
+}
+function lancerPose51(t){
+  poseJalon=false; majPose();
+  POSE_CARTE={type:t, cat:''};
+  majPoseCarte();
+  dire('Clique sur la carte pour poser le '+(t==='tapis_chrono' ? 'tapis' : 'boîtier')+'. Échap pour annuler.','');
+}
+document.addEventListener('pointerdown',function(ev){
+  if(!POSE_CARTE || ev.button!==0 || !NOM51[POSE_CARTE.type]) return;
+  if(!(ev.target && ev.target.closest && ev.target.closest('#map'))) return;
+  ev.preventDefault(); ev.stopImmediatePropagation();
+  var t=POSE_CARTE.type, w=toWorld(ev), la=versLat(w.y), lo=versLon(w.x);
+  POSE_CARTE=null; majPoseCarte();
+  var v=CARTE.ajouterVehicule(t,la,lo,t==='tapis_chrono' ? angleTravers51(la,lo) : 0);
+  var n=relierTapis51(t==='tapis_chrono' ? [v] : null);
+  majEquip(); memoriserEquip();
+  selectionnerC({type:'v', o:v});
+  dire(NOM51[t]+' posé'+(n ? ', relié par '+(n>1 ? n+' fils' : 'un fil') : '')+'. Glisse-le pour l’ajuster, R pour le tourner de 15°, clic droit pour le retirer.','ok');
+},true);
+setTimeout(function(){
+  if(window.CONSULTATION) return;
+  var pa=document.querySelector('.bar .menu[data-m="ajout"] .menu-pop');
+  if(!pa) return;
+  [['tapis_chrono','⬛ Tapis de détection (chronométrage)','Puis clic sur la carte : il se pose en travers du tracé. R pour le tourner de 15°. Relié tout seul au boîtier le plus proche.'],
+   ['boitier_chrono','🟧 Boîtier d’acquisition (chronométrage)','Puis clic sur la carte. Les tapis sans fil à moins de 40 m y sont reliés.']].forEach(function(d){
+    var b=document.createElement('button'); b.type='button'; b.textContent=d[1]; b.title=d[2];
+    b.onclick=function(){ lancerPose51(d[0]); };
+    pa.appendChild(b);
+  });
+},80);
+try{ majEquip(); }catch(e){ console.warn('chrono51 :',e); }
+})();
+/* </chrono51> */
 /* <tracer> ---------------------------------------------------------
    Tracé dessiné au clic. Un projet neuf n'a aucun tracé : premier clic
    sur la carte = le départ, chaque clic suivant ajoute un point (le

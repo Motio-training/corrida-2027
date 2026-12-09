@@ -32783,6 +32783,13 @@ function texGrille50(){
   t.wrapS=t.wrapT=THREE.RepeatWrapping; t.colorSpace=THREE.SRGBColorSpace; t.anisotropy=8;
   return (GRI50.tex=t);
 }
+/* côté d'ouverture d'un portail : vecteur unitaire perpendiculaire au portail (x est, z sud) */
+function ouverture51(c,ux,uz){
+  if(!c) return null;
+  var n=[-uz,ux], v={n:[0,-1], s:[0,1], e:[1,0], o:[-1,0]}[c];
+  if(!v) return null;
+  return (n[0]*v[0]+n[1]*v[1])>=0 ? n : [-n[0],-n[1]];
+}
 function construireGrillages50(){
   if(GRI50.g){ monde.remove(GRI50.g); GRI50.g.traverse(function(m){ if(m.geometry) m.geometry.dispose(); }); GRI50.g=null; }
   GRI50.segs=[];
@@ -32820,15 +32827,22 @@ function construireGrillages50(){
     }
     var z=Q[Q.length-1]; poteau(z[0],z[1],sol50(z[0],z[1]),H,0.03);
   });
-  /* portail à deux battants, fermé : cadre en tube, même grillage, gros poteaux */
+  /* portail à deux battants, fermé ou ouvert : cadre en tube, même grillage, gros poteaux */
   P.forEach(function(o){
     var Q=pts(o), H=o.h||2, a=Q[0], b=Q[Q.length-1], L=Math.hypot(b[0]-a[0],b[1]-a[1]);
     if(L<0.3) return;
     var ux=(b[0]-a[0])/L, uz=(b[1]-a[1])/L, ya=sol50(a[0],a[1]), yb=sol50(b[0],b[1]);
     poteau(a[0],a[1],ya,H+0.08,0.05); poteau(b[0],b[1],yb,H+0.08,0.05);
     var jeu=0.06, m=L/2;
-    [[jeu,m-0.01],[m+0.01,L-jeu]].forEach(function(F){
-      var A=[a[0]+ux*F[0],a[1]+uz*F[0]], B=[a[0]+ux*F[1],a[1]+uz*F[1]], y0=ya+(yb-ya)*F[0]/L, y1=ya+(yb-ya)*F[1]/L;
+    /* portail ouvert (o.ouv : n, s, e ou o) : chaque battant pivote de 90° sur son poteau, du côté demandé */
+    var sens=ouverture51(o.ouv,ux,uz), Fs;
+    if(sens) Fs=[[a,jeu,m-0.01],[b,jeu,m-0.01]];
+    else Fs=[[a,jeu,m-0.01],[a,m+0.01,L-jeu]];
+    Fs.forEach(function(G){
+      var o0=G[0], dx=sens ? sens[0] : ux, dz=sens ? sens[1] : uz;
+      var A=[o0[0]+dx*G[1],o0[1]+dz*G[1]], B=[o0[0]+dx*G[2],o0[1]+dz*G[2]];
+      var y0=sens ? sol50(A[0],A[1]) : ya+(yb-ya)*G[1]/L, y1=sens ? sol50(B[0],B[1]) : ya+(yb-ya)*G[2]/L;
+      if(sens) GRI50.segs.push([A[0],A[1],B[0],B[1]]);
       var bas=0.07, haut=H-0.05;
       panneau(A,B,y0,y1,bas,haut,0);
       tube(fer,A[0],y0+bas,A[1],B[0],y1+bas,B[1],0.022,0.022,6,noir,true,true);
@@ -32836,8 +32850,10 @@ function construireGrillages50(){
       tube(fer,A[0],y0+(bas+haut)/2,A[1],B[0],y1+(bas+haut)/2,B[1],0.016,0.016,6,noir,true,true);
       tube(fer,A[0],y0+bas,A[1],A[0],y0+haut,A[1],0.022,0.022,6,noir,true,true);
       tube(fer,B[0],y1+bas,B[1],B[0],y1+haut,B[1],0.022,0.022,6,noir,true,true);
+      /* un battant ouvert tient sur une roulette et une béquille au sol */
+      if(sens) tube(fer,B[0],y1,B[1],B[0],y1+bas,B[1],0.03,0.03,6,noir,true,true);
     });
-    GRI50.segs.push([a[0],a[1],b[0],b[1]]);
+    if(!sens) GRI50.segs.push([a[0],a[1],b[0],b[1]]);
   });
   var grp=new THREE.Group();
   if(!toile.vide()){ var mt=new THREE.Mesh(toile.geo(),GRI50.matToile); mt.renderOrder=1; mt.receiveShadow=true; grp.add(mt); }
@@ -32862,4 +32878,297 @@ window.ESPACE3D.signaler=function(t){
   if(t==='grillages'){ if(construit) try{ construireGrillages50(); }catch(e){ console.warn('grillages :',e); } return; }
   _signaler50(t);
 };
+/* <s51> */
+/* =================================================================
+   51. Chronométrage au sol (9 déc. 2026, projet « Marche course »).
+   Tapis de détection (2 m × 0,60 m, caoutchouc noir nervuré, liserés
+   jaunes, boîtier de prise au bout -x), boîtier d'acquisition orange
+   (valise étanche, prises sur la face +x) et fils noirs qui suivent le
+   sol entre eux (CARTE.fils). Posés, déplacés et tournés comme les
+   véhicules ; les fils se façonnent sur la carte.
+================================================================= */
+var CH51={g:null, mats:{}};
+function mat51(cle,p){ return CH51.mats[cle]||(CH51.mats[cle]=new THREE.MeshStandardMaterial(p)); }
+function bruit51(g,W,H,n,a,b){
+  for(var i=0;i<n;i++){
+    var v=a+Math.random()*(b-a)|0;
+    g.fillStyle='rgba('+v+','+v+','+v+','+(0.25+Math.random()*0.35).toFixed(2)+')';
+    g.fillRect(Math.random()*W,Math.random()*H,1+Math.random()*1.6,1+Math.random()*1.6);
+  }
+}
+/* dessus du tapis : nervures en travers, bords biseautés plus sombres, liserés jaunes, marquage */
+function texTapis51(){
+  return zaTexture('tapis51',1024,308,function(g,W,H){
+    g.fillStyle='#1d1f23'; g.fillRect(0,0,W,H);
+    for(var x=0;x<W;x+=7){ g.fillStyle=(x/7)%2 ? '#26292e' : '#17191c'; g.fillRect(x,30,4,H-60); }
+    bruit51(g,W,H,9000,10,70);
+    var gr=g.createLinearGradient(0,0,0,30); gr.addColorStop(0,'#0e0f11'); gr.addColorStop(1,'#202327');
+    g.fillStyle=gr; g.fillRect(0,0,W,30);
+    gr=g.createLinearGradient(0,H-30,0,H); gr.addColorStop(0,'#202327'); gr.addColorStop(1,'#0e0f11');
+    g.fillStyle=gr; g.fillRect(0,H-30,W,30);
+    g.fillStyle='#e8b323'; g.fillRect(0,30,W,9); g.fillRect(0,H-39,W,9);
+    g.fillStyle='rgba(0,0,0,.35)'; for(var k=0;k<W;k+=46) { g.fillRect(k,30,18,9); g.fillRect(k+23,H-39,18,9); }
+    g.fillStyle='rgba(235,235,230,.55)'; g.font='700 30px Arial, Helvetica, sans-serif'; g.textAlign='center'; g.textBaseline='middle';
+    g.fillText('◀  SENS DE COURSE  ▶',W/2,H/2);
+  });
+}
+function texBoitier51(){
+  return zaTexture('boitier51',256,256,function(g,W,H){
+    g.fillStyle='#ee7616'; g.fillRect(0,0,W,H);
+    bruit51(g,W,H,2600,150,255);
+    g.strokeStyle='rgba(120,50,0,.35)'; g.lineWidth=3;
+    for(var i=0;i<4;i++){ g.strokeRect(18+i*2,18+i*2,W-36-i*4,H-36-i*4); }
+  });
+}
+function construireTapis51(){
+  var g=new THREE.Group(), y0=0.004;
+  var caou=mat51('caou',{color:0x1b1d20, roughness:0.93, metalness:0});
+  var corps=new THREE.Mesh(new THREE.BoxGeometry(2.0,0.012,0.6),caou);
+  corps.position.y=y0+0.006; corps.receiveShadow=true; g.add(corps);
+  var t=texTapis51();
+  var dessus=new THREE.Mesh(new THREE.PlaneGeometry(2.0,0.6),mat51('tapis-dessus',{map:t, bumpMap:t, bumpScale:0.6, roughness:0.9, metalness:0}));
+  dessus.rotation.x=-PI/2; dessus.position.y=y0+0.0125; dessus.receiveShadow=true; g.add(dessus);
+  /* boîtier de prise au bout -x, presse-étoupe orange */
+  var pr=new THREE.Mesh(new THREE.BoxGeometry(0.11,0.034,0.16),mat51('prise',{color:0x2a2d31, roughness:0.7}));
+  pr.position.set(-0.945,y0+0.017,0); pr.castShadow=true; g.add(pr);
+  var pe=new THREE.Mesh(new THREE.CylinderGeometry(0.014,0.014,0.04,10),mat51('orange-pe',{color:0xf07818, roughness:0.6}));
+  pe.rotation.z=PI/2; pe.position.set(-1.01,y0+0.019,0); g.add(pe);
+  return g;
+}
+function construireBoitier51(){
+  var g=new THREE.Group(), y0=0.004;
+  var t=texBoitier51();
+  var orange=mat51('boitier',{map:t, color:0xffffff, roughness:0.5, metalness:0.05});
+  var noir=mat51('boitier-noir',{color:0x15171a, roughness:0.6});
+  var b=new THREE.Mesh(new THREE.BoxGeometry(0.56,0.15,0.42),orange); b.position.y=y0+0.085; b.castShadow=true; b.receiveShadow=true; g.add(b);
+  var c=new THREE.Mesh(new THREE.BoxGeometry(0.565,0.012,0.425),noir); c.position.y=y0+0.164; g.add(c);
+  var l=new THREE.Mesh(new THREE.BoxGeometry(0.55,0.07,0.41),orange); l.position.y=y0+0.205; l.castShadow=true; g.add(l);
+  /* pieds, poignée, loquets en façade */
+  [[-0.22,-0.15],[0.22,-0.15],[-0.22,0.15],[0.22,0.15]].forEach(function(p){
+    var f=new THREE.Mesh(new THREE.BoxGeometry(0.05,0.012,0.05),noir); f.position.set(p[0],y0+0.006,p[1]); g.add(f);
+  });
+  [-0.07,0.07].forEach(function(x){ var m=new THREE.Mesh(new THREE.BoxGeometry(0.018,0.03,0.022),noir); m.position.set(x,y0+0.252,0); g.add(m); });
+  var po=new THREE.Mesh(new THREE.BoxGeometry(0.17,0.016,0.03),noir); po.position.set(0,y0+0.273,0); po.castShadow=true; g.add(po);
+  [-0.17,0.17].forEach(function(x){ var q=new THREE.Mesh(new THREE.BoxGeometry(0.06,0.05,0.018),noir); q.position.set(x,y0+0.165,0.214); g.add(q); });
+  /* face +x : deux prises rondes et un voyant vert */
+  [-0.08,0.08].forEach(function(z){
+    var e=new THREE.Mesh(new THREE.CylinderGeometry(0.022,0.022,0.03,12),mat51('embase',{color:0x3a3d42, roughness:0.4, metalness:0.5}));
+    e.rotation.z=PI/2; e.position.set(0.292,y0+0.1,z); g.add(e);
+  });
+  var led=new THREE.Mesh(new THREE.SphereGeometry(0.008,8,6),mat51('led51',{color:0x40ff70, emissive:0x30ff60, emissiveIntensity:2.2}));
+  led.position.set(0.282,y0+0.15,0); g.add(led);
+  return g;
+}
+VEH_DEF.tapis_chrono={construire:construireTapis51, nom:'Tapis de détection', icone:'⬛'};
+VEH_DEF.boitier_chrono={construire:construireBoitier51, nom:'Boîtier d’acquisition', icone:'🟧'};
+/* posés sur la surface réellement dessinée (herbe, chemin, tracé), pas au niveau des pieds */
+function hauteurPose51(v){
+  var D=v.t==='tapis_chrono' ? [[0,0],[0.95,0.28],[-0.95,0.28],[0.95,-0.28],[-0.95,-0.28]] : [[0,0],[0.26,0.19],[-0.26,0.19],[0.26,-0.19],[-0.26,-0.19]];
+  var x=pX(v.lo), z=pZ(v.la), a=v.ang*PI/180, ux=Math.cos(a), uz=Math.sin(a), best=-1e9;
+  D.forEach(function(d){ var y=sol50(x+ux*d[0]-uz*d[1], z+uz*d[0]+ux*d[1]); if(y>best) best=y; });
+  return best;
+}
+var _placer51=placerObjVeh;
+placerObjVeh=function(o,v){
+  _placer51(o,v);
+  if(v.t==='tapis_chrono' || v.t==='boitier_chrono') o.position.y=hauteurPose51(v);
+};
+/* ---------- les fils ---------- */
+function prise3D51(v,k,n){
+  /* k-ième fil sur ce matériel (n en tout) : prises du boîtier côte à côte */
+  var x=pX(v.lo), z=pZ(v.la), a=v.ang*PI/180, ux=Math.cos(a), uz=Math.sin(a), y=hauteurPose51(v);
+  function loc(lx,lz,ly){ return new THREE.Vector3(x+ux*lx-uz*lz, y+ly, z+uz*lx+ux*lz); }
+  if(v.t==='boitier_chrono'){
+    var oz=n>1 ? (k%2 ? 0.08 : -0.08) : -0.08;
+    return {bout:loc(0.31,oz,0.104), sortie:loc(0.40,oz,0.012)};
+  }
+  return {bout:loc(-1.03,0,0.023), sortie:loc(-1.13,0,0.008)};
+}
+function construireFils51(){
+  if(CH51.g){ monde.remove(CH51.g); CH51.g.traverse(function(o){ if(o.geometry) o.geometry.dispose(); }); CH51.g=null; }
+  var F=[];
+  try{ F=(window.CARTE && CARTE.fils) ? CARTE.fils() : []; }catch(e){ F=[]; }
+  if(!F.length) return;
+  var g=new THREE.Group(), m=mat51('fil',{color:0x121315, roughness:0.55, metalness:0.05});
+  var compte=new Map(), rang=new Map();
+  F.forEach(function(f){ if(!f.a) return; [0,1].forEach(function(k){ var v=f.a[k]; if(v) compte.set(v,(compte.get(v)||0)+1); }); });
+  F.forEach(function(f){
+    if(!f.pts || f.pts.length<2) return;
+    var P=[], i;
+    /* chaque tronçon suit le sol tous les 40 cm */
+    for(i=0;i<f.pts.length;i++){
+      var x=pX(f.pts[i][1]), z=pZ(f.pts[i][0]);
+      if(i>0){
+        var q=P[P.length-1], L=Math.hypot(x-q.x,z-q.z), n=Math.max(1,Math.ceil(L/0.4));
+        for(var s=1;s<n;s++){ var xs=q.x+(x-q.x)*s/n, zs=q.z+(z-q.z)*s/n; P.push(new THREE.Vector3(xs,sol50(xs,zs)+0.008,zs)); }
+      }
+      P.push(new THREE.Vector3(x,sol50(x,z)+0.008,z));
+    }
+    [0,1].forEach(function(k){
+      var v=f.a && f.a[k];
+      if(!v) return;
+      var r=rang.get(v)||0; rang.set(v,r+1);
+      var p=prise3D51(v,r,compte.get(v)||1);
+      if(k===0){ P[0]=p.bout; P.splice(1,0,p.sortie); }
+      else { P[P.length-1]=p.bout; P.splice(P.length-1,0,p.sortie); }
+    });
+    if(P.length<2) return;
+    var c=new THREE.CatmullRomCurve3(P,false,'centripetal');
+    var tube=new THREE.Mesh(new THREE.TubeGeometry(c,Math.min(900,P.length*4),0.0065,6,false),m);
+    tube.receiveShadow=true;
+    g.add(tube);
+  });
+  monde.add(g); CH51.g=g;
+}
+var _majVeh51=majVehicules3D;
+majVehicules3D=function(){ _majVeh51(); try{ construireFils51(); }catch(e){ console.warn('fils :',e); } };
+/* la ligne du parcours flotte un peu au-dessus du sol : elle s'efface sous les tapis */
+var U51={tap:{value:[0,1,2,3,4,5,6,7].map(function(){ return new THREE.Vector4(); })}, n:{value:0}};
+function majMasqueTapis51(){
+  var V=[];
+  try{ V=(CARTE.vehicules()||[]).filter(function(v){ return v.t==='tapis_chrono'; }); }catch(e){}
+  U51.n.value=Math.min(8,V.length);
+  V.slice(0,8).forEach(function(v,i){ var a=v.ang*PI/180; U51.tap.value[i].set(pX(v.lo),pZ(v.la),Math.cos(a),Math.sin(a)); });
+}
+function masquerTrace51(m){
+  if(!m || m.userData.tapis51) return;
+  m.userData.tapis51=true;
+  var ob=m.onBeforeCompile;
+  m.onBeforeCompile=function(sh,r){
+    if(ob) ob.call(this,sh,r);
+    sh.uniforms.uTap51=U51.tap; sh.uniforms.uTapN51=U51.n;
+    sh.vertexShader=sh.vertexShader.replace('#include <common>','#include <common>\nvarying vec3 vMonde51;')
+      .replace('#include <begin_vertex>','#include <begin_vertex>\nvMonde51=(modelMatrix*vec4(transformed,1.0)).xyz;');
+    sh.fragmentShader=sh.fragmentShader.replace('#include <common>','#include <common>\nvarying vec3 vMonde51;\nuniform vec4 uTap51[8];\nuniform float uTapN51;')
+      .replace('#include <clipping_planes_fragment>',['#include <clipping_planes_fragment>',
+        'for(int i51=0;i51<8;i51++){',
+        '  if(float(i51)>=uTapN51) break;',
+        '  vec2 d51=vMonde51.xz-uTap51[i51].xy;',
+        '  float u51=d51.x*uTap51[i51].z+d51.y*uTap51[i51].w, v51=-d51.x*uTap51[i51].w+d51.y*uTap51[i51].z;',
+        '  if(abs(u51)<1.03 && abs(v51)<0.32) discard;',
+        '}'].join('\n'));
+  };
+  var ck=m.customProgramCacheKey;
+  m.customProgramCacheKey=function(){ return (ck ? ck.call(this) : '')+'|tapis51'; };
+  m.needsUpdate=true;
+}
+var _reconstruireParcours51=reconstruireParcours;
+reconstruireParcours=function(){
+  var r=_reconstruireParcours51.apply(this,arguments);
+  try{ masquerTrace51(MAT.trace); majMasqueTapis51(); }catch(e){ console.warn('tapis :',e); }
+  return r;
+};
+var _majVeh51b=majVehicules3D;
+majVehicules3D=function(){ _majVeh51b(); try{ masquerTrace51(MAT.trace); majMasqueTapis51(); }catch(e){} };
+/* </s51> */
+/* <s52> */
+/* ---------------- sols sans damier ----------------
+   Une texture qui se répète finit par dessiner un quadrillage vu de loin.
+   Chaque lecture de texture du sol est faite deux fois, avec des décalages choisis
+   par un bruit lent, et les deux tirages sont fondus là où le bruit change :
+   le motif ne revient plus jamais au même endroit. Par-dessus, une variation douce
+   de teinte et de clarté à l'échelle de dizaines de mètres (zones plus sèches, plus
+   foncées), calculée et non plus lue dans une texture qui se répète elle aussi. */
+var GLSL52=[
+  'float h52(vec2 p){ return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453); }',
+  'float vn52(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.0-2.0*f);',
+  '  return mix(mix(h52(i),h52(i+vec2(1.0,0.0)),f.x),mix(h52(i+vec2(0.0,1.0)),h52(i+vec2(1.0,1.0)),f.x),f.y); }',
+  'vec4 sr52(sampler2D t, vec2 x){',
+  '#if __VERSION__ >= 300',
+  '  float k=vn52(x*0.29)*0.62+vn52(x*0.71+5.3)*0.38;',
+  '  float l=k*7.0, f=fract(l), ia=floor(l);',
+  '  vec2 gx=dFdx(x), gy=dFdy(x);',
+  '  vec2 oa=sin(vec2(3.0,7.0)*ia)*AXE52, ob=sin(vec2(3.0,7.0)*(ia+1.0))*AXE52;',
+  '  vec4 a=textureGrad(t,x+oa,gx,gy), b=textureGrad(t,x+ob,gx,gy);',
+  '  return mix(a,b,smoothstep(0.2,0.8,f-0.1*dot(a.rgb-b.rgb,vec3(1.0))));',
+  '#else',
+  '  return texture2D(t,x);',
+  '#endif',
+  '}',
+  'float bruit52(vec2 w){ w=mat2(0.8,-0.6,0.6,0.8)*w; return 0.45+0.34*(vn52(w*2.1)-0.5)+0.22*(vn52(w*6.3+1.7)-0.5); }',
+  'vec3 macro52(vec2 w, float amp, float sec){',
+  '  w=mat2(0.8,-0.6,0.6,0.8)*w;',
+  '  float n1=vn52(w/33.0)*0.62+vn52(w/9.5+3.7)*0.38;',
+  '  float n2=vn52(w/61.0+11.3)*0.7+vn52(w/17.0+2.1)*0.3;',
+  '  vec3 c=vec3(1.0+amp*(n1-0.5)*2.0);',
+  '  return c*mix(vec3(1.0),vec3(1.05,1.01,0.84),sec*smoothstep(0.42,0.80,n2));',
+  '}'
+].join('\n');
+/* o : {axe:'1.0,1.0' (décalages dans les deux sens) ou '1.0,0.0' (le long d'un ruban seulement),
+        decaler:false pour un motif régulier (dalles), amp:clarté, sec:part de zones sèches} */
+function sansRepetition52(mat,o){
+  if(!mat || !mat.isMaterial || (mat.userData && mat.userData.sr52)) return;
+  mat.userData.sr52=true;
+  o=o||{};
+  var ob=mat.onBeforeCompile, axe=o.axe||'1.0,1.0', dec=o.decaler!==false;
+  var amp=(o.amp==null?0.1:o.amp).toFixed(3), sec=(o.sec||0).toFixed(3);
+  mat.onBeforeCompile=function(sh,r){
+    if(ob) ob.call(this,sh,r);
+    var C=THREE.ShaderChunk, f=sh.fragmentShader;
+    if(dec){
+      ['map_fragment','normal_fragment_maps','roughnessmap_fragment'].forEach(function(n){
+        if(f.indexOf('#include <'+n+'>')>=0) f=f.replace('#include <'+n+'>',C[n]);
+      });
+      f=f.replace(/texture2D\(\s*(map|normalMap|roughnessMap|t[A-Z]\w*)\s*,\s*(vMapUv|vNormalMapUv|vRoughnessMapUv|vMonde\.xz\/[0-9.]+(?:\+[0-9.]+)?)\s*\)/g,'sr52($1,$2)');
+    }
+    /* l'herbe relue en très grand (photo étalée sur des dizaines de mètres) faisait de larges bandes :
+       les brins de la photo devenaient des rayures. Un bruit calculé prend sa place. */
+    f=f.replace(/(?:sr52|texture2D)\(\s*map\s*,\s*vMonde\.xz\/([0-9.]+)\s*\)\.g/g,'bruit52(vMonde.xz/$1)');
+    /* de loin, le relief de la texture réagit à chaque triangle du terrain et dessine un quadrillage :
+       il s'efface avec la distance, là où on ne le voit plus de toute façon */
+    if(o.fondu!==false){
+      if(f.indexOf('#include <normal_fragment_maps>')>=0) f=f.replace('#include <normal_fragment_maps>',C.normal_fragment_maps);
+      f=f.replace('mapN.xy *= normalScale;','mapN.xy *= normalScale*(1.0-0.9*smoothstep(12.0,45.0,length(vViewPosition)));');
+    }
+    if(f.indexOf('#include <alphamap_fragment>')>=0)
+      f=f.replace('#include <alphamap_fragment>','diffuseColor.rgb*=macro52(vMonde52.xz,'+amp+','+sec+');\n#include <alphamap_fragment>');
+    f=f.replace('#include <common>','#include <common>\nvarying vec3 vMonde52;\n#define AXE52 vec2('+axe+')\n'+GLSL52);
+    sh.fragmentShader=f;
+    sh.vertexShader=sh.vertexShader
+      .replace('#include <common>','#include <common>\nvarying vec3 vMonde52;')
+      .replace('#include <begin_vertex>','#include <begin_vertex>\nvMonde52=(modelMatrix*vec4(transformed,1.0)).xyz;');
+  };
+  /* clé de programme : celle du matériau s'il en a une à lui, sinon le texte de la greffe d'avant,
+     pour que deux matériaux aux greffes différentes ne partagent jamais le même shader */
+  var ck=Object.prototype.hasOwnProperty.call(mat,'customProgramCacheKey') ? mat.customProgramCacheKey : null;
+  var txt=(ob && ob!==THREE.Material.prototype.onBeforeCompile) ? ob.toString() : '';
+  var cle='|sr52-'+axe+'-'+dec+'-'+(o.fondu!==false)+'-'+amp+'-'+sec;
+  mat.customProgramCacheKey=function(){ return (ck ? ck.call(this) : txt)+cle; };
+  mat.needsUpdate=true;
+}
+/* terrain (herbe, et selon les projets béton, terre, gravier, enrobé lus en coordonnées monde) */
+var _matSol52=materielSol;
+materielSol=function(){
+  var m=_matSol52.apply(this,arguments);
+  try{ sansRepetition52(m,{amp:0.12,sec:0.55}); }catch(e){ console.warn('sol sans damier :',e); }
+  return m;
+};
+/* pelouses et surfaces dures des zones, puis chaussées, chemins et trottoirs */
+etapeZones=envelopperEtape(etapeZones,function(){
+  try{
+    sansRepetition52(MAT.sol,{amp:0.12,sec:0.55});
+    sansRepetition52(MAT.dur,{amp:0.08});
+  }catch(e){ console.warn('zones sans damier :',e); }
+});
+etapeVoies=envelopperEtape(etapeVoies,function(){
+  try{
+    sansRepetition52(MAT.bit,{axe:'1.0,0.0',amp:0.07});
+    sansRepetition52(MAT.chemin,{axe:'1.0,0.0',amp:0.12,sec:0.3});
+    sansRepetition52(MAT.trot,{decaler:false,amp:0.07});
+  }catch(e){ console.warn('voies sans damier :',e); }
+});
+/* les autres textures répétées, une fois tout construit : murs, pierre de taille et toits gardent leur
+   dessin (rangs de tuiles, joints) et ne prennent que la variation de teinte ; toits plats et graviers
+   sont tirés sans répétition comme le sol */
+ETAPES.push(['Textures sans répétition',function(){
+  try{
+    [['murets',{decaler:false,fondu:false,amp:0.10}],['taille',{decaler:false,fondu:false,amp:0.08}],
+     ['toits',{decaler:false,fondu:false,amp:0.10}],['toits2',{decaler:false,fondu:false,amp:0.10}],
+     ['toitsA',{decaler:false,fondu:false,amp:0.08}],['plats',{amp:0.10}]].forEach(function(e){
+      if(MAT[e[0]]) sansRepetition52(MAT[e[0]],e[1]);
+    });
+    if(typeof PH!=='undefined' && PH && PH.matGrav) sansRepetition52(PH.matGrav,{amp:0.10,sec:0.2});
+  }catch(e){ console.warn('textures sans répétition :',e); }
+}]);
+/* </s52> */
 })();
