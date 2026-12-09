@@ -32924,20 +32924,78 @@ function texBoitier51(){
     for(var i=0;i<4;i++){ g.strokeRect(18+i*2,18+i*2,W-36-i*4,H-36-i*4); }
   });
 }
-function construireTapis51(){
-  var g=new THREE.Group(), y0=0.004;
-  var caou=mat51('caou',{color:0x1b1d20, roughness:0.93, metalness:0});
-  var corps=new THREE.Mesh(new THREE.BoxGeometry(5.0,0.012,1.5),caou);
-  corps.position.y=y0+0.006; corps.receiveShadow=true; g.add(corps);
-  var t=texTapis51();
-  var dessus=new THREE.Mesh(new THREE.PlaneGeometry(5.0,1.5),mat51('tapis-dessus',{map:t, bumpMap:t, bumpScale:0.6, roughness:0.9, metalness:0}));
-  dessus.rotation.x=-PI/2; dessus.position.y=y0+0.0125; dessus.receiveShadow=true; g.add(dessus);
-  /* boîtier de prise au bout -x, presse-étoupe orange */
-  var pr=new THREE.Mesh(new THREE.BoxGeometry(0.11,0.034,0.16),mat51('prise',{color:0x2a2d31, roughness:0.7}));
-  pr.position.set(-2.445,y0+0.017,0); pr.castShadow=true; g.add(pr);
-  var pe=new THREE.Mesh(new THREE.CylinderGeometry(0.014,0.014,0.04,10),mat51('orange-pe',{color:0xf07818, roughness:0.6}));
-  pe.rotation.z=PI/2; pe.position.set(-2.51,y0+0.019,0); g.add(pe);
+/* Tapis souple : un tapis de caoutchouc épouse le sol. Le dessus et ses bords
+   biseautés sont des grilles dont chaque sommet porte sa hauteur au-dessus
+   du sol (attribut h51) ; draperTapis51 les recale sur la surface réellement
+   dessinée à chaque pose et à chaque déplacement. Plaque rigide avant : sur
+   un terrain bombé, les bouts passaient sous l'herbe. */
+var TAP51={L:5.0, W:1.5, NA:20, NB:6, haut:0.014, bas:-0.03, biseau:0.035};
+function geoDessusTapis51(){
+  var g=new THREE.PlaneGeometry(TAP51.L,TAP51.W,TAP51.NA,TAP51.NB); g.rotateX(-PI/2);
+  var n=g.attributes.position.count, h=new Float32Array(n);
+  for(var i=0;i<n;i++){ h[i]=TAP51.haut; g.attributes.position.setY(i,0); }
+  g.setAttribute('h51',new THREE.BufferAttribute(h,1));
   return g;
+}
+function geoBordTapis51(){
+  /* tour du tapis : un anneau en haut, au bord du dessus, un anneau en bas, un peu plus large */
+  var A=TAP51.L/2, B=TAP51.W/2, e=TAP51.biseau, P=[], k;
+  for(k=0;k<TAP51.NA;k++) P.push([-A+TAP51.L*k/TAP51.NA,-B,0,-1]);
+  for(k=0;k<TAP51.NB;k++) P.push([A,-B+TAP51.W*k/TAP51.NB,1,0]);
+  for(k=0;k<TAP51.NA;k++) P.push([A-TAP51.L*k/TAP51.NA,B,0,1]);
+  for(k=0;k<TAP51.NB;k++) P.push([-A,B-TAP51.W*k/TAP51.NB,-1,0]);
+  var pos=[], h=[], idx=[], n=P.length;
+  P.forEach(function(q){
+    var ox=q[2], oz=q[3];
+    /* les coins s'écartent des deux côtés */
+    if(Math.abs(q[0])===A && Math.abs(q[1])===B){ ox=q[0]>0?1:-1; oz=q[1]>0?1:-1; }
+    pos.push(q[0],0,q[1], q[0]+ox*e,0,q[1]+oz*e); h.push(TAP51.haut,TAP51.bas);
+  });
+  for(k=0;k<n;k++){ var a2=k*2, b2=((k+1)%n)*2; idx.push(a2,a2+1,b2, b2,a2+1,b2+1); }
+  var g=new THREE.BufferGeometry();
+  g.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));
+  g.setAttribute('h51',new THREE.Float32BufferAttribute(h,1));
+  g.setIndex(idx);
+  return g;
+}
+function construireTapis51(){
+  var g=new THREE.Group();
+  var caou=mat51('caou',{color:0x1b1d20, roughness:0.93, metalness:0, side:THREE.DoubleSide, polygonOffset:true, polygonOffsetFactor:-2, polygonOffsetUnits:-2});
+  var bord=new THREE.Mesh(geoBordTapis51(),caou);
+  bord.userData.drape51=true; bord.receiveShadow=true; g.add(bord);
+  var t=texTapis51();
+  var dessus=new THREE.Mesh(geoDessusTapis51(),mat51('tapis-dessus',{map:t, bumpMap:t, bumpScale:0.6, roughness:0.9, metalness:0, polygonOffset:true, polygonOffsetFactor:-2, polygonOffsetUnits:-2}));
+  dessus.userData.drape51=true; dessus.receiveShadow=true; g.add(dessus);
+  /* boîtier de prise au bout -x, presse-étoupe orange : posés sur le sol de leur bout */
+  var pr=new THREE.Mesh(new THREE.BoxGeometry(0.11,0.034,0.16),mat51('prise',{color:0x2a2d31, roughness:0.7}));
+  pr.position.set(-2.445,0.017,0); pr.userData.pose51=0.017; pr.castShadow=true; g.add(pr);
+  var pe=new THREE.Mesh(new THREE.CylinderGeometry(0.014,0.014,0.04,10),mat51('orange-pe',{color:0xf07818, roughness:0.6}));
+  pe.rotation.z=PI/2; pe.position.set(-2.51,0.019,0); pe.userData.pose51=0.019; g.add(pe);
+  return g;
+}
+var _q51=new THREE.Vector3(), _q51b=new THREE.Vector3();
+function draperTapis51(o){
+  o.updateMatrixWorld(true);
+  o.traverse(function(m){
+    if(!m.isMesh) return;
+    if(m.userData.pose51!==undefined){
+      /* pièce rigide : son pied sur le sol, à sa place */
+      var pm=m.parent.matrixWorld;
+      _q51.set(m.position.x,0,m.position.z).applyMatrix4(pm); _q51b.set(m.position.x,1,m.position.z).applyMatrix4(pm);
+      m.position.y=(sol50(_q51.x,_q51.z)+m.userData.pose51-_q51.y)/((_q51b.y-_q51.y)||1);
+      return;
+    }
+    if(!m.userData.drape51) return;
+    /* les clones partagent la géométrie du modèle : chaque tapis prend la sienne */
+    if(!m.userData.geo51){ m.geometry=m.geometry.clone(); m.userData.geo51=true; }
+    var e=m.matrixWorld.elements, sy=e[5]||1, P=m.geometry.attributes.position, H=m.geometry.attributes.h51;
+    for(var i=0;i<P.count;i++){
+      var lx=P.getX(i), lz=P.getZ(i);
+      var wx=e[0]*lx+e[8]*lz+e[12], wy=e[1]*lx+e[9]*lz+e[13], wz=e[2]*lx+e[10]*lz+e[14];
+      P.setY(i,(sol50(wx,wz)+H.getX(i)-wy)/sy);
+    }
+    P.needsUpdate=true; m.geometry.computeVertexNormals(); m.geometry.computeBoundingSphere(); m.geometry.computeBoundingBox();
+  });
 }
 function construireBoitier51(){
   var g=new THREE.Group(), y0=0.004;
@@ -32967,7 +33025,9 @@ VEH_DEF.tapis_chrono={construire:construireTapis51, nom:'Tapis de détection', i
 VEH_DEF.boitier_chrono={construire:construireBoitier51, nom:'Boîtier d’acquisition', icone:'🟧'};
 /* posés sur la surface réellement dessinée (herbe, chemin, tracé), pas au niveau des pieds */
 function hauteurPose51(v){
-  var D=v.t==='tapis_chrono' ? [[0,0],[0.95,0.28],[-0.95,0.28],[0.95,-0.28],[-0.95,-0.28]] : [[0,0],[0.26,0.19],[-0.26,0.19],[0.26,-0.19],[-0.26,-0.19]];
+  /* le tapis épouse le sol (draperTapis51) : son repère est le sol sous son centre */
+  if(v.t==='tapis_chrono') return sol50(pX(v.lo),pZ(v.la));
+  var D=[[0,0],[0.26,0.19],[-0.26,0.19],[0.26,-0.19],[-0.26,-0.19]];
   var x=pX(v.lo), z=pZ(v.la), a=v.ang*PI/180, ux=Math.cos(a), uz=Math.sin(a), best=-1e9;
   D.forEach(function(d){ var y=sol50(x+ux*d[0]-uz*d[1], z+uz*d[0]+ux*d[1]); if(y>best) best=y; });
   return best;
@@ -32976,12 +33036,14 @@ var _placer51=placerObjVeh;
 placerObjVeh=function(o,v){
   _placer51(o,v);
   if(v.t==='tapis_chrono' || v.t==='boitier_chrono') o.position.y=hauteurPose51(v);
+  if(v.t==='tapis_chrono'){ try{ draperTapis51(o); }catch(e){ console.warn('tapis :',e); } }
 };
 /* ---------- les fils ---------- */
 function prise3D51(v,k,n){
   /* k-ième fil sur ce matériel (n en tout) : prises du boîtier côte à côte */
   var x=pX(v.lo), z=pZ(v.la), a=v.ang*PI/180, ux=Math.cos(a), uz=Math.sin(a), y=hauteurPose51(v);
-  function loc(lx,lz,ly){ return new THREE.Vector3(x+ux*lx-uz*lz, y+ly, z+uz*lx+ux*lz); }
+  /* un tapis épouse le sol : ses prises sont à la hauteur du sol de leur bout */
+  function loc(lx,lz,ly){ var X=x+ux*lx-uz*lz, Z=z+uz*lx+ux*lz; return new THREE.Vector3(X, (v.t==='tapis_chrono' ? sol50(X,Z) : y)+ly, Z); }
   if(v.t==='boitier_chrono'){
     var oz=n>1 ? (k%2 ? 0.08 : -0.08) : -0.08;
     return {bout:loc(0.31,oz,0.104), sortie:loc(0.40,oz,0.012)};
@@ -33032,8 +33094,27 @@ function majMasqueTapis51(){
   var V=[];
   try{ V=(CARTE.vehicules()||[]).filter(function(v){ return v.t==='tapis_chrono'; }); }catch(e){}
   U51.n.value=Math.min(8,V.length);
-  V.slice(0,8).forEach(function(v,i){ var a=v.ang*PI/180; U51.tap.value[i].set(pX(v.lo),pZ(v.la),Math.cos(a),Math.sin(a)); });
+  V.slice(0,8).forEach(function(v,i){
+    /* la place de l'objet 3D quand il existe : pendant un glissé, le trou de la ligne suit le tapis */
+    var a=v.ang*PI/180, o=(typeof VM!=='undefined' && VM.objs) ? VM.objs.get(v) : null;
+    U51.tap.value[i].set(o ? o.position.x : pX(v.lo), o ? o.position.z : pZ(v.la), Math.cos(a), Math.sin(a));
+  });
 }
+/* glissé dans la vue 3D : le tapis épouse le sol à chaque pas, comme une barrière suit le terrain.
+   Écoute sur window en capture : passe avant le gestionnaire du glissé, le recalage attend l'image suivante. */
+(function(){
+  var attente=false;
+  window.addEventListener('pointermove',function(){
+    if(attente || typeof VM==='undefined' || !VM.drag || !VM.drag.bouge || !VM.drag.v || VM.drag.v.t!=='tapis_chrono') return;
+    attente=true;
+    requestAnimationFrame(function(){
+      attente=false;
+      var D=VM.drag; if(!D || !D.v) return;
+      var o=VM.objs.get(D.v); if(!o) return;
+      try{ o.position.y=sol50(o.position.x,o.position.z); draperTapis51(o); majMasqueTapis51(); }catch(e){}
+    });
+  },true);
+})();
 function masquerTrace51(m){
   if(!m || m.userData.tapis51) return;
   m.userData.tapis51=true;
@@ -33042,7 +33123,7 @@ function masquerTrace51(m){
     if(ob) ob.call(this,sh,r);
     sh.uniforms.uTap51=U51.tap; sh.uniforms.uTapN51=U51.n;
     sh.vertexShader=sh.vertexShader.replace('#include <common>','#include <common>\nvarying vec3 vMonde51;')
-      .replace('#include <begin_vertex>','#include <begin_vertex>\nvMonde51=(modelMatrix*vec4(transformed,1.0)).xyz;');
+      .replace('#include <begin_vertex>','#include <begin_vertex>\n#ifdef USE_INSTANCING\nvMonde51=(modelMatrix*instanceMatrix*vec4(transformed,1.0)).xyz;\n#else\nvMonde51=(modelMatrix*vec4(transformed,1.0)).xyz;\n#endif');
     sh.fragmentShader=sh.fragmentShader.replace('#include <common>','#include <common>\nvarying vec3 vMonde51;\nuniform vec4 uTap51[8];\nuniform float uTapN51;')
       .replace('#include <clipping_planes_fragment>',['#include <clipping_planes_fragment>',
         'for(int i51=0;i51<8;i51++){',
@@ -33063,7 +33144,12 @@ reconstruireParcours=function(){
   return r;
 };
 var _majVeh51b=majVehicules3D;
-majVehicules3D=function(){ _majVeh51b(); try{ masquerTrace51(MAT.trace); majMasqueTapis51(); }catch(e){} };
+majVehicules3D=function(){
+  _majVeh51b();
+  try{ masquerTrace51(MAT.trace); majMasqueTapis51(); }catch(e){}
+  /* pas de touffes d'herbe qui traversent un tapis */
+  try{ if(typeof DETAIL!=='undefined' && DETAIL){ if(DETAIL.herbe) masquerTrace51(DETAIL.herbe.material); if(DETAIL.fleurs) masquerTrace51(DETAIL.fleurs.material); } }catch(e){}
+};
 /* </s51> */
 /* <s52> */
 /* ---------------- sols sans damier ----------------
