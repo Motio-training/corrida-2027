@@ -218519,6 +218519,8 @@ setTimeout(function(){
   b.onclick=function(){ lancerPosePancarte50(); };
   pa.appendChild(b);
 },75);
+/* l'état a été chargé avant ce module : bilan et dessin refaits avec lui */
+try{ majEquip(); }catch(e){ console.warn('marche50 :',e); }
 })();
 /* </marche50> */
 /* <tracer> ---------------------------------------------------------
