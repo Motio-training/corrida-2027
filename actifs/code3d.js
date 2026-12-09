@@ -32577,4 +32577,289 @@ brancherInterface=function(){
   _brancherInterface49();
   try{ boutonZones49(); brancherZones49(); }catch(e){ console.warn('zones :',e); }
 };
+/* =================================================================
+   50. Projets hors Corrida (9 déc. 2026, projet « Marche course »).
+   - Rien d'automatique au nom de la course : ni portique DÉPART /
+     ARRIVÉE ni afficheur suspendu, ni banderoles sur pieds, ni drapeaux
+     plumes, ni piste d'obstacles (la carte n'en donne plus). Les arches
+     posées à la main restent.
+   - La rubalise est tenue par des piquets blancs de 1,20 m
+     (CARTE.piquets), nouée à leur tête ; une barrière proche sert
+     toujours d'attache.
+   - Pancartes de couloir : numéro et flèche peints sur un petit panneau
+     blanc fixé au bout d'une barrière, face aux coureurs qui arrivent.
+   - Grillages noirs et portails (CARTE.grillages, CARTE.portails),
+     infranchissables à pied.
+================================================================= */
+var HORS50=!!(window.PROJET && PROJET.id && PROJET.id!=='corrida-2027');
+if(HORS50){
+  etapeJourJ=function(){};
+  etapeHorloges=function(){
+    var tex=texHorlogeLive();
+    function brancher(){ try{ Object.keys(ZA.mats).forEach(function(k){ if(k.indexOf('horloge-mat')===0){ var m=ZA.mats[k]; if(m.map!==tex){ m.map=tex; m.emissiveMap=tex; m.needsUpdate=true; } } }); }catch(e){} }
+    brancher(); COURSE.brancher=brancher;
+  };
+  /* les bornes kilométriques seules */
+  construireBornes=function(groupe){
+    var tas=new Tas(4096), n=Math.floor(LONGUEUR/1000), k;
+    for(k=1;k<=n;k++){
+      var p=pointSur(k*1000), y=hauteur(p[0],p[1]);
+      boiteQuad(tas,[p[0]-0.11,p[1]-0.11],[p[0]+0.11,p[1]-0.11],[p[0]+0.11,p[1]+0.11],[p[0]-0.11,p[1]+0.11],
+                y,y+1.5,teinte(0xF2B33D),teinte(0xfff0c8),1);
+      var e=etiquette(k+' km','rgba(30,22,6,0.92)','#F2B33D','#F2B33D',0,0.95);
+      e.position.set(p[0],y+1.5,p[1]);
+      groupe.add(e);
+    }
+    if(!tas.vide()) groupe.add(new THREE.Mesh(tas.geo(),MAT.perso));
+  };
+  etapePiste2=function(){};
+  for(var i50=ETAPES.length-1;i50>=0;i50--) if(/^Piste d.obstacles$|chemin de la piste/.test(ETAPES[i50][0])) ETAPES.splice(i50,1);
+}
+
+function sol50(x,z){ var y=solReel(x,z); return (y===null || y===undefined) ? hauteur(x,z) : y; }
+
+/* ---------- piquets de la rubalise ---------- */
+var PIQ50={im:null, geo:null, mat:null, h:0};
+function modePiquets50(){ try{ return window.CARTE && CARTE.piquetsRubalise ? CARTE.piquetsRubalise() : null; }catch(e){ return null; } }
+function instPiquets50(L){
+  var R=modePiquets50(), h=R ? R.h : 1.2;
+  if(!PIQ50.geo || PIQ50.h!==h){
+    /* piquet de 3,5 cm, enfoncé de 25 cm, pointe biseautée */
+    var g=new THREE.CylinderGeometry(0.0165,0.0175,h+0.25,8);
+    g.translate(0,(h+0.25)/2-0.25,0);
+    PIQ50.geo=g; PIQ50.h=h;
+    PIQ50.mat=new THREE.MeshStandardMaterial({color:0xf3f3ee, roughness:0.5, metalness:0});
+    PIQ50.mat.name='piquets blancs';
+  }
+  var im=new THREE.InstancedMesh(PIQ50.geo,PIQ50.mat,L.length), M=new THREE.Matrix4();
+  L.forEach(function(p,i){ var x=pX(p.lo), z=pZ(p.la); M.makeTranslation(x,sol50(x,z),z); im.setMatrixAt(i,M); });
+  im.castShadow=true; im.receiveShadow=true; im.computeBoundingSphere();
+  return im;
+}
+function majPiquets50(){
+  if(PIQ50.im){ monde.remove(PIQ50.im); PIQ50.im.dispose(); PIQ50.im=null; }
+  if(!modePiquets50() || !CARTE.piquets) return;
+  var L=CARTE.piquets();
+  if(!L.length) return;
+  PIQ50.im=instPiquets50(L); monde.add(PIQ50.im);
+}
+var _construireBarrieres50=construireBarrieres;
+construireBarrieres=function(){
+  _construireBarrieres50();
+  try{ majPiquets50(); }catch(e){ console.warn('piquets :',e); }
+};
+/* la rubalise : nouée à la tête de chaque piquet ('p'), aux montants des barrières sinon */
+var _chemin50=cheminRubalise23b;
+cheminRubalise23b=function(N,angDe){
+  var R=modePiquets50();
+  if(!R) return _chemin50(N,angDe);
+  var n=N.length, P=[];
+  if(n<2) return P;
+  for(var k=0;k<n;k++){
+    var c=N[k], a=angDe ? angDe(c) : 'p';
+    if(a==='p'){ P.push({x:c[0], z:c[1], y:sol50(c[0],c[1])+R.h-0.06, longe:false}); continue; }
+    if(a===null || a===undefined){
+      var p0=N[Math.max(0,k-1)], p1=N[Math.min(n-1,k+1)];
+      a=Math.atan2(p1[1]-p0[1],p1[0]-p0[0])*180/PI;
+    }
+    var ux=Math.cos(a*PI/180), uz=Math.sin(a*PI/180), m=RUB23B.montant;
+    var A=[c[0]+ux*m, c[1]+uz*m], B=[c[0]-ux*m, c[1]-uz*m];
+    var ref=k>0 ? N[k-1] : N[1];
+    var dA=Math.hypot(A[0]-ref[0],A[1]-ref[1]), dB=Math.hypot(B[0]-ref[0],B[1]-ref[1]);
+    var entree=(k>0) ? (dA<=dB ? A : B) : (dA<=dB ? B : A), sortie=(entree===A) ? B : A;
+    var y=hauteurBarriere(c[0],c[1],a)+RUB23B.haut;
+    P.push({x:entree[0], z:entree[1], y:y, longe:true}, {x:sortie[0], z:sortie[1], y:y, longe:false});
+  }
+  return P;
+};
+var _construireRubalises50=construireRubalises;
+construireRubalises=function(){
+  if(!modePiquets50()) return _construireRubalises50();
+  if(EQ.rub){ monde.remove(EQ.rub); EQ.rub.children.forEach(function(m){ m.geometry.dispose(); }); EQ.rub=null; }
+  var E=CARTE.equip(), R=E.rubalises;
+  if(!R.length) return;
+  matTape23b();
+  var A={};
+  E.barrieres.concat(EQ.ancrages||[]).forEach(function(b){ var x=pX(b.lo), z=pZ(b.la); A[x.toFixed(2)+','+z.toFixed(2)]=b.ang; });
+  var tape=new Tas(16384);
+  tapeChemins23b(tape,R,function(c){ var v=A[c[0].toFixed(2)+','+c[1].toFixed(2)]; return v===undefined ? 'p' : v; },true);
+  var g=new THREE.Group();
+  if(!tape.vide()){ var mt=new THREE.Mesh(tape.geo(),EQ.matTape); mt.castShadow=true; g.add(mt); }
+  monde.add(g); EQ.rub=g;
+};
+/* autres parcours affichés : leurs piquets aussi */
+var _autres50=construireAutresParcours;
+construireAutresParcours=function(){
+  _autres50();
+  try{
+    if(!modePiquets50() || !CARTE.autresParcours) return;
+    CARTE.autresParcours().forEach(function(p){
+      if(!p.piquets || !p.piquets.length) return;
+      var im=instPiquets50(p.piquets);
+      monde.add(im); AUTRES_OBJ.meshes.push(im);
+    });
+  }catch(e){ console.warn('piquets des autres parcours :',e); }
+};
+var _bilanTexte50=bilanTexte;
+bilanTexte=function(){
+  var t=_bilanTexte50(), b=CARTE.bilanEquip();
+  return b.piquets ? t.replace(/\.$/,'')+', '+b.piquets+' piquet'+(b.piquets>1?'s':'')+' blanc'+(b.piquets>1?'s':'')+'.' : t;
+};
+
+/* ---------- pancartes de couloir ---------- */
+var PANC50={tex:{}, dos:null, attache:null};
+function texPancarte50(txt,fl){
+  var k=txt+'|'+fl;
+  if(PANC50.tex[k]) return PANC50.tex[k];
+  var c=document.createElement('canvas'); c.width=256; c.height=192;
+  var g=c.getContext('2d');
+  g.fillStyle='#ffffff'; g.fillRect(0,0,256,192);
+  g.strokeStyle='#111214'; g.lineWidth=7; g.strokeRect(6,6,244,180);
+  g.fillStyle='#111214'; g.textAlign='center'; g.textBaseline='middle';
+  var f=fl ? 104 : 128;
+  g.font='900 '+f+'px Arial, Helvetica, sans-serif';
+  while(g.measureText(txt).width>222 && f>28){ f-=6; g.font='900 '+f+'px Arial, Helvetica, sans-serif'; }
+  g.fillText(txt,128,fl ? 68 : 98);
+  if(fl){
+    g.save(); g.translate(128,146);
+    if(fl==='g') g.rotate(Math.PI); else if(fl==='h') g.scale(0.62,0.62), g.rotate(-Math.PI/2);
+    g.beginPath();
+    g.moveTo(-74,-9); g.lineTo(34,-9); g.lineTo(34,-27); g.lineTo(76,0); g.lineTo(34,27); g.lineTo(34,9); g.lineTo(-74,9); g.closePath();
+    g.fill(); g.restore();
+  }
+  var t=new THREE.CanvasTexture(c); t.colorSpace=THREE.SRGBColorSpace; t.anisotropy=4;
+  return (PANC50.tex[k]=t);
+}
+function construirePancarte50(txt,fl){
+  var g=new THREE.Group(), W=0.40, H=0.30, yc=0.92;
+  if(!PANC50.dos){
+    PANC50.dos=new THREE.MeshStandardMaterial({color:0xe9e9e4, roughness:0.55, metalness:0});
+    PANC50.attache=new THREE.MeshStandardMaterial({color:0x151515, roughness:0.6, metalness:0});
+  }
+  var plaque=new THREE.Mesh(new THREE.BoxGeometry(W,H,0.006),PANC50.dos);
+  plaque.position.set(0,yc,0); g.add(plaque);
+  var face=new THREE.Mesh(new THREE.PlaneGeometry(W-0.004,H-0.004),
+    new THREE.MeshStandardMaterial({map:texPancarte50(txt===undefined ? '?' : txt, fl||''), roughness:0.5, metalness:0}));
+  face.position.set(0,yc,0.0035); g.add(face);
+  /* deux colliers noirs qui la tiennent au montant de la barrière */
+  [yc+0.09,yc-0.09].forEach(function(y){
+    var a=new THREE.Mesh(new THREE.BoxGeometry(0.05,0.012,0.03),PANC50.attache);
+    a.position.set(0,y,-0.016); g.add(a);
+  });
+  g.traverse(function(m){ if(m.isMesh){ m.castShadow=true; m.receiveShadow=true; } });
+  return g;
+}
+VEH_DEF.pancarte={construire:function(){ return construirePancarte50('?','d'); }, nom:'Pancarte de couloir', icone:'🪧'};
+function clePancarte50(v){ return (v.txt===undefined ? '?' : v.txt)+'|'+(v.fl||''); }
+var _creerObjVeh50=creerObjVeh;
+creerObjVeh=function(v,fantome){
+  if(v && v.t==='pancarte' && !fantome){
+    var o=new THREE.Group();
+    o.add(construirePancarte50(v.txt,v.fl));
+    o.userData.veh=v; o.userData.cle50=clePancarte50(v);
+    return o;
+  }
+  return _creerObjVeh50(v,fantome);
+};
+var _majVehicules3D50=majVehicules3D;
+majVehicules3D=function(){
+  if(VM && VM.objs) VM.objs.forEach(function(o,v){
+    if(v && v.t==='pancarte' && o.userData.cle50!==clePancarte50(v)){ monde.remove(o); VM.objs.delete(v); }
+  });
+  _majVehicules3D50();
+};
+
+/* ---------- grillages et portails ---------- */
+var GRI50={g:null, tex:null, matToile:null, matFer:null, segs:[]};
+function texGrille50(){
+  if(GRI50.tex) return GRI50.tex;
+  /* panneau rigide soudé : fils verticaux tous les 5 cm, horizontaux tous les 20 cm (un carreau = 20 × 20 cm) */
+  var c=document.createElement('canvas'); c.width=64; c.height=64;
+  var g=c.getContext('2d');
+  g.clearRect(0,0,64,64); g.fillStyle='#141517';
+  [0,16,32,48].forEach(function(x){ g.fillRect(x,0,3,64); });
+  g.fillRect(0,30,64,4);
+  var t=new THREE.CanvasTexture(c);
+  t.wrapS=t.wrapT=THREE.RepeatWrapping; t.colorSpace=THREE.SRGBColorSpace; t.anisotropy=8;
+  return (GRI50.tex=t);
+}
+function construireGrillages50(){
+  if(GRI50.g){ monde.remove(GRI50.g); GRI50.g.traverse(function(m){ if(m.geometry) m.geometry.dispose(); }); GRI50.g=null; }
+  GRI50.segs=[];
+  if(!window.CARTE || !CARTE.grillages) return;
+  var G=CARTE.grillages()||[], P=(CARTE.portails && CARTE.portails())||[];
+  if(!G.length && !P.length) return;
+  if(!GRI50.matToile){
+    GRI50.matToile=new THREE.MeshStandardMaterial({map:texGrille50(), vertexColors:true, transparent:true, alphaTest:0.02, side:THREE.DoubleSide,
+      depthWrite:false, roughness:0.55, metalness:0.35});
+    GRI50.matToile.name='grillage';
+    GRI50.matFer=new THREE.MeshStandardMaterial({vertexColors:true, roughness:0.5, metalness:0.4});
+    GRI50.matFer.name='poteaux du grillage';
+  }
+  var toile=new Tas(8192), fer=new Tas(16384), blanc=[1,1,1], noir=teinte(0x17181b), T=0.2;
+  function pts(o){ return o.pts.map(function(p){ return [pX(p[1]),pZ(p[0])]; }); }
+  function panneau(A,B,yA,yB,h0,h1,du){
+    var L=Math.hypot(B[0]-A[0],B[1]-A[1]); if(L<0.02) return du;
+    var nx=-(B[1]-A[1])/L, nz=(B[0]-A[0])/L, u0=du/T, u1=(du+L)/T, v0=h0/T, v1=h1/T;
+    toile.tri(A[0],yA+h0,A[1], B[0],yB+h0,B[1], B[0],yB+h1,B[1], nx,0,nz,[u0,v0,u1,v0,u1,v1],blanc);
+    toile.tri(A[0],yA+h0,A[1], B[0],yB+h1,B[1], A[0],yA+h1,A[1], nx,0,nz,[u0,v0,u1,v1,u0,v1],blanc);
+    return du+L;
+  }
+  function poteau(x,z,y,h,r){ tube(fer,x,y-0.15,z,x,y+h+0.04,z,r,r,6,noir,false,true); }
+  G.forEach(function(o){
+    var Q=pts(o), H=o.h||2, du=0;
+    for(var i=1;i<Q.length;i++){
+      var a=Q[i-1], b=Q[i], L=Math.hypot(b[0]-a[0],b[1]-a[1]), n=Math.max(1,Math.ceil(L/2.5));
+      for(var s=0;s<n;s++){
+        var A=[a[0]+(b[0]-a[0])*s/n, a[1]+(b[1]-a[1])*s/n], B=[a[0]+(b[0]-a[0])*(s+1)/n, a[1]+(b[1]-a[1])*(s+1)/n];
+        var yA=sol50(A[0],A[1]), yB=sol50(B[0],B[1]);
+        du=panneau(A,B,yA,yB,0.04,H-0.02,du);
+        poteau(A[0],A[1],yA,H,0.03);
+      }
+      GRI50.segs.push([a[0],a[1],b[0],b[1]]);
+    }
+    var z=Q[Q.length-1]; poteau(z[0],z[1],sol50(z[0],z[1]),H,0.03);
+  });
+  /* portail à deux battants, fermé : cadre en tube, même grillage, gros poteaux */
+  P.forEach(function(o){
+    var Q=pts(o), H=o.h||2, a=Q[0], b=Q[Q.length-1], L=Math.hypot(b[0]-a[0],b[1]-a[1]);
+    if(L<0.3) return;
+    var ux=(b[0]-a[0])/L, uz=(b[1]-a[1])/L, ya=sol50(a[0],a[1]), yb=sol50(b[0],b[1]);
+    poteau(a[0],a[1],ya,H+0.08,0.05); poteau(b[0],b[1],yb,H+0.08,0.05);
+    var jeu=0.06, m=L/2;
+    [[jeu,m-0.01],[m+0.01,L-jeu]].forEach(function(F){
+      var A=[a[0]+ux*F[0],a[1]+uz*F[0]], B=[a[0]+ux*F[1],a[1]+uz*F[1]], y0=ya+(yb-ya)*F[0]/L, y1=ya+(yb-ya)*F[1]/L;
+      var bas=0.07, haut=H-0.05;
+      panneau(A,B,y0,y1,bas,haut,0);
+      tube(fer,A[0],y0+bas,A[1],B[0],y1+bas,B[1],0.022,0.022,6,noir,true,true);
+      tube(fer,A[0],y0+haut,A[1],B[0],y1+haut,B[1],0.022,0.022,6,noir,true,true);
+      tube(fer,A[0],y0+(bas+haut)/2,A[1],B[0],y1+(bas+haut)/2,B[1],0.016,0.016,6,noir,true,true);
+      tube(fer,A[0],y0+bas,A[1],A[0],y0+haut,A[1],0.022,0.022,6,noir,true,true);
+      tube(fer,B[0],y1+bas,B[1],B[0],y1+haut,B[1],0.022,0.022,6,noir,true,true);
+    });
+    GRI50.segs.push([a[0],a[1],b[0],b[1]]);
+  });
+  var grp=new THREE.Group();
+  if(!toile.vide()){ var mt=new THREE.Mesh(toile.geo(),GRI50.matToile); mt.renderOrder=1; mt.receiveShadow=true; grp.add(mt); }
+  if(!fer.vide()){ var mf=new THREE.Mesh(fer.geo(),GRI50.matFer); mf.castShadow=true; mf.receiveShadow=true; grp.add(mf); }
+  grp.name='grillages';
+  monde.add(grp); GRI50.g=grp;
+}
+ETAPES.push(['Grillages et portails',function(){ try{ construireGrillages50(); }catch(e){ console.warn('grillages :',e); } }]);
+/* à pied, on ne passe pas à travers */
+var _obst50=construireObst22;
+construireObst22=function(cx,cz){
+  _obst50(cx,cz);
+  try{
+    GRI50.segs.forEach(function(s){
+      if(distSeg22(cx,cz,s[0],s[1],s[2],s[3])>20) return;
+      OBST22.liste.push({t:1,ax:s[0],az:s[1],bx:s[2],bz:s[3],r:0.08});
+    });
+  }catch(e){}
+};
+var _signaler50=window.ESPACE3D.signaler;
+window.ESPACE3D.signaler=function(t){
+  if(t==='grillages'){ if(construit) try{ construireGrillages50(); }catch(e){ console.warn('grillages :',e); } return; }
+  _signaler50(t);
+};
 })();

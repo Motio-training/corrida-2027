@@ -211398,6 +211398,11 @@ var EQ_LA0=window.PROJET_X?PROJET_X.LA0:46.4136975, EQ_F=EQ_LA0*Math.PI/180;
 var EQ_MLAT=111132.92-559.82*Math.cos(2*EQ_F)+1.175*Math.cos(4*EQ_F)-0.0023*Math.cos(6*EQ_F);
 var EQ_MLON=111412.84*Math.cos(EQ_F)-93.5*Math.cos(3*EQ_F)+0.118*Math.cos(5*EQ_F);
 var TRAVEE_RUBALISE=10, ROULEAU_M=100, RAYON_REUTIL=1.5;
+/* Hors Corrida (9 déc. 2026), la rubalise est tenue par des piquets blancs de
+   1,20 m, un tous les 5 m au plus ; une barrière posée à moins de 1,5 m sert
+   encore d'attache. La Corrida garde ses barrières d'ancrage. */
+var RUB_PIQUETS=!!(window.PROJET && PROJET.id && PROJET.id!=='corrida-2027'), PIQUET_H=1.2, TRAVEE_PIQUETS=5;
+var PIQ_CALC=[];
 var gEquip=el('g',{'class':'equip'});
 dyn.insertBefore(gEquip,gJal);
 
@@ -211434,7 +211439,8 @@ function mesureRubalise(r){
    est réutilisée, de même qu'un ancrage déjà créé pour une autre rubalise.
    Renvoie les barrières d'ancrage à ajouter à celles posées à la main. */
 function ancragesRubalise(){
-  var nouvelles=[], fixes=(BAR||[]).map(function(b){ return {la:b.la, lo:b.lo}; });
+  var nouvelles=[], piquets=[], fixes=(BAR||[]).map(function(b){ return {la:b.la, lo:b.lo}; });
+  PIQ_CALC=piquets;
   function proche(la,lo,liste){
     for(var i=0;i<liste.length;i++) if(metresEntre([la,lo],[liste[i].la,liste[i].lo])<RAYON_REUTIL) return liste[i];
     return null;
@@ -211444,12 +211450,19 @@ function ancragesRubalise(){
     for(i=0;i<P.length;i++){
       if(i===0){ noeuds.push({la:P[0][0], lo:P[0][1], i0:0, i1:1, p:0}); continue; }
       /* rubalise « barrière par barrière » (r.expl) : chaque point est une barrière, sans ajout tous les 10 m */
-      var d=metresEntre(P[i-1],P[i]), n=r.expl ? 1 : Math.max(1,Math.ceil(d/TRAVEE_RUBALISE));
+      var d=metresEntre(P[i-1],P[i]), n=r.expl ? 1 : Math.max(1,Math.ceil(d/(RUB_PIQUETS ? TRAVEE_PIQUETS : TRAVEE_RUBALISE)));
       for(s=1;s<=n;s++) noeuds.push({la:P[i-1][0]+(P[i][0]-P[i-1][0])*s/n, lo:P[i-1][1]+(P[i][1]-P[i-1][1])*s/n, i0:i-1, i1:i, p:(s===n?i:-1)});
     }
     r._ancr=noeuds.map(function(nd){
       var f=proche(nd.la,nd.lo,fixes);
       if(f) return [f.la,f.lo];
+      if(RUB_PIQUETS){
+        var pq=proche(nd.la,nd.lo,piquets);
+        if(pq) return [pq.la,pq.lo];
+        var np={la:nd.la, lo:nd.lo, piquet:true};
+        piquets.push(np);
+        return [np.la,np.lo];
+      }
       var dj=proche(nd.la,nd.lo,nouvelles);
       if(dj) return [dj.la,dj.lo];
       var a=P[nd.i0], b=P[nd.i1];
@@ -211465,10 +211478,10 @@ function ancragesRubalise(){
   return nouvelles;
 }
 function bilanEquip(){
-  var anc=ancragesRubalise(), m=0, poses=(BAR||[]).length;
+  var anc=ancragesRubalise(), piq=PIQ_CALC.length, m=0, poses=(BAR||[]).length;
   (RUB||[]).forEach(function(r){ m+=mesureRubalise(r).m; });
   m=Math.round(m);
-  return {poses:poses, ancrages:anc.length, barrieres:poses+anc.length, metres:m,
+  return {poses:poses, ancrages:anc.length, barrieres:poses+anc.length, metres:m, piquets:piq,
           rouleaux:m?Math.ceil(m*1.1/ROULEAU_M):0};
 }
 function dessinerEquip(){
@@ -211504,6 +211517,15 @@ function dessinerEquip(){
   }
   BAR.forEach(function(b){ traitBarriere(b,false); });
   ancrages.forEach(function(b){ traitBarriere(b,true); });
+  /* piquets de la rubalise : un point blanc cerclé de noir */
+  PIQ_CALC.forEach(function(p){
+    var d='M'+X(p.lo).toFixed(1)+' '+Y(p.la).toFixed(1)+'l0 0';
+    gEquip.appendChild(el('path',{d:d,stroke:'#0B1019','stroke-width':8,'stroke-linecap':'round','vector-effect':'non-scaling-stroke','pointer-events':'none'}));
+    var v=el('path',{d:d,stroke:'#FFFFFF','stroke-width':5,'stroke-linecap':'round','vector-effect':'non-scaling-stroke','pointer-events':'none'});
+    var tt=el('title',{}); tt.textContent='Piquet blanc de '+PIQUET_H.toFixed(2).replace('.',',')+' m qui tient la rubalise (ajouté automatiquement).';
+    v.appendChild(tt);
+    gEquip.appendChild(v);
+  });
   dessinerSelectionCarte();
 }
 gEquip.addEventListener('pointerdown',function(ev){ if(ev.button===2 && ev.target.__eq) ev.stopPropagation(); });
@@ -211525,6 +211547,7 @@ function majEquip(){
     t.push(b.barrieres ? b.barrieres+' barrière'+s+' municipale'+s+
       (b.ancrages ? ' ('+b.poses+' posée'+(b.poses>1?'s':'')+' + '+b.ancrages+' d’ancrage de rubalise)' : '') : 'Aucune barrière');
     t.push(b.metres ? b.metres+' m de rubalise, soit '+b.rouleaux+' rouleau'+(b.rouleaux>1?'x':'')+' de '+ROULEAU_M+' m avec 10 % de marge' : 'aucune rubalise');
+    if(b.piquets) t.push(b.piquets+' piquet'+(b.piquets>1?'s':'')+' blanc'+(b.piquets>1?'s':'')+' de '+PIQUET_H.toFixed(2).replace('.',',')+' m pour la rubalise');
     res.textContent=t.join(' · ')+'.';
   }
   signaler3D('equip');
@@ -211532,6 +211555,9 @@ function majEquip(){
 CARTE.equip=function(){ return {barrieres:BAR, rubalises:RUB}; };
 CARTE.bilanEquip=bilanEquip;
 CARTE.ancrages=function(){ return ancragesRubalise(); };
+/* piquets de la rubalise (hors Corrida) : [{la,lo,piquet:true}] ; CARTE.piquetsRubalise() dit si le mode est actif */
+CARTE.piquets=function(){ ancragesRubalise(); return PIQ_CALC.slice(); };
+CARTE.piquetsRubalise=function(){ return RUB_PIQUETS ? {h:PIQUET_H, travee:TRAVEE_PIQUETS} : null; };
 CARTE.equipModifie=function(){ majEquip(); marquerModifie(); };
 /* les barrières posées ensemble forment une rangée (même identifiant g) */
 CARTE.nouveauGroupe=function(){
@@ -212147,8 +212173,18 @@ var VEH_TYPES={
   camion:{nom:'Camion militaire', L:7.3, W:2.6, coul:'#56633a'},
   utilitaire:{nom:'Utilitaire militaire', L:4.7, W:2.3, coul:'#626e45'}
 };
-function vehDepuis(a){ return {la:+a[0], lo:+a[1], ang:(+a[2]||0), t:(VEH_TYPES[a[3]] ? a[3] : 'camion')}; }
-function vehVers(v){ return [+v.la.toFixed(6), +v.lo.toFixed(6), ((Math.round(v.ang)%360)+360)%360, v.t]; }
+/* texte et flèche facultatifs (pancartes de couloir) : 5e et 6e valeurs */
+function vehDepuis(a){
+  var v={la:+a[0], lo:+a[1], ang:(+a[2]||0), t:(VEH_TYPES[a[3]] ? a[3] : 'camion')};
+  if(a[4]!==undefined && a[4]!==null && a[4]!=='') v.txt=String(a[4]);
+  if(a[5]) v.fl=String(a[5]);
+  return v;
+}
+function vehVers(v){
+  var a=[+v.la.toFixed(6), +v.lo.toFixed(6), ((Math.round(v.ang)%360)+360)%360, v.t];
+  if((v.txt!==undefined && v.txt!=='') || v.fl){ a.push(v.txt||''); if(v.fl) a.push(v.fl); }
+  return a;
+}
 
 /* enregistrement, chargement, historique (Ctrl+Z) */
 paquet=(function(orig){ return function(){ var p=orig(); p.vehicules=VEH.map(vehVers); return p; }; })(paquet);
@@ -212194,7 +212230,8 @@ function dessinerVehiculesCarte(){
       majEquip(); marquerModifie(); dire(T.nom+' retiré.','');
     });
     gEquip.appendChild(p);
-    /* chevron à l'avant du véhicule */
+    /* chevron à l'avant du véhicule (une pancarte dessine sa propre flèche) */
+    if(v.t==='pancarte') return;
     var l=T.L/2, fx=ux*(l-0.4), fz=uz*(l-0.4), bx=ux*(l-2.4), bz=uz*(l-2.4), px=-uz*T.W*0.3, pz=ux*T.W*0.3;
     function pt(dx,dz){ var q=vPoint(v,dx,dz); return X(q[1]).toFixed(1)+' '+Y(q[0]).toFixed(1); }
     gEquip.appendChild(el('path',{d:'M'+pt(bx+px,bz+pz)+'L'+pt(fx,fz)+'L'+pt(bx-px,bz-pz),fill:'none',stroke:'#F4F4F0',
@@ -212267,10 +212304,10 @@ CARTE.vehiculeModifie=function(){ majEquip(); marquerModifie(); };
 function equipDe(d){
   var b=(d.barrieres||[]).map(function(x){ var o={la:+x[0], lo:+x[1], ang:(+x[2]||0)}; if(+x[3]) o.g=+x[3]; return o; });
   var r=(d.rubalises||[]).map(rubDepuisDonnees).filter(function(x){ return x.pts.length>=2; });
-  var sb=BAR, sr=RUB, anc=[];
+  var sb=BAR, sr=RUB, anc=[], piq=[];
   BAR=b; RUB=r;
-  try{ anc=ancragesRubalise(); } finally { BAR=sb; RUB=sr; }
-  return {barrieres:b, rubalises:r, ancrages:anc};
+  try{ anc=ancragesRubalise(); piq=PIQ_CALC.slice(); } finally { BAR=sb; RUB=sr; }
+  return {barrieres:b, rubalises:r, ancrages:anc, piquets:piq};
 }
 /* jalonneurs orientés d'après le tracé de leur propre parcours (face aux coureurs, bras vers la suite) */
 function jalonsDe(d){
@@ -212306,7 +212343,7 @@ CARTE.autresParcours=function(){
     if(i===PARC.actif || !p.visible || !p.data || !p.data.trace || p.data.trace.length<2) return;
     var d=p.data, eq=equipDe(d);
     out.push({nom:p.nom, couleur:p.couleur, trace:d.trace, jalons:jalonsDe(d),
-              barrieres:eq.barrieres, rubalises:eq.rubalises, ancrages:eq.ancrages,
+              barrieres:eq.barrieres, rubalises:eq.rubalises, ancrages:eq.ancrages, piquets:eq.piquets,
               vehicules:(d.vehicules||[]).map(vehDepuis)});
   });
   return out;
@@ -212478,6 +212515,46 @@ Object.keys(FLECHES).forEach(function(k){ VEH_TYPES[k]=FLECHES[k]; });
   ['sas_4',{nom:'Panneau SAS 4', L:2.3, W:0.6, coul:'#B7791F', txt:'SAS 4', encre:'#FFFFFF'}],
   ['table_puces',{nom:'Table récupération puces', L:1.8, W:0.8, coul:'#F2B33D'}]
 ].forEach(function(e){ ZONE_TYPES[e[0]]=e[1]; VEH_TYPES[e[0]]=e[1]; });
+
+/* Pancarte de couloir (9 déc. 2026) : petit panneau blanc fixé au bout d'une
+   barrière, un numéro (v.txt) et une flèche (v.fl : d droite, g gauche,
+   h tout droit). Sa face regarde vers +z local : les coureurs qui arrivent
+   la lisent, la flèche « droite » montre le couloir à leur droite. */
+ZONE_TYPES.pancarte=VEH_TYPES.pancarte={nom:'Pancarte de couloir', L:0.42, W:0.12, coul:'#F4F4F0'};
+
+/* Grillages et portails (9 déc. 2026) : clôtures fixes du terrain, communes à
+   tous les parcours comme la piste d'obstacles. Clés grillages et portails
+   du paquet : [{p:[la,lo,la,lo…], h:hauteur en m}]. Un portail est un
+   segment de deux points posé entre deux bouts de grillage. */
+var GRI=[], POR=[], GRI_LU=false;
+function griDepuis(o){
+  var F=(o && o.p)||[], pts=[];
+  for(var i=0;i+1<F.length;i+=2) pts.push([+F[i],+F[i+1]]);
+  return {pts:pts, h:(+(o && o.h)||2)};
+}
+function griVers(g){
+  var f=[];
+  g.pts.forEach(function(p){ f.push(+(+p[0]).toFixed(6), +(+p[1]).toFixed(6)); });
+  return {p:f, h:g.h};
+}
+paquet=(function(orig){ return function(){
+  var p=orig();
+  if(GRI_LU || GRI.length || POR.length){ p.grillages=GRI.map(griVers); p.portails=POR.map(griVers); }
+  return p;
+}; })(paquet);
+chargerEtat=(function(orig){
+  return function(data,refRef){
+    if(data && (data.parcours || typeof PARC==='undefined' || !PARC)){
+      GRI=Array.isArray(data.grillages) ? data.grillages.map(griDepuis).filter(function(g){ return g.pts.length>=2; }) : [];
+      POR=Array.isArray(data.portails) ? data.portails.map(griDepuis).filter(function(g){ return g.pts.length>=2; }) : [];
+      GRI_LU=Array.isArray(data.grillages) || Array.isArray(data.portails);
+      setTimeout(function(){ try{ if(typeof dessinerEquip==='function') dessinerEquip(); if(window.ESPACE3D && ESPACE3D.signaler) ESPACE3D.signaler('grillages'); }catch(e){} },0);
+    }
+    return orig(data,refRef);
+  };
+})(chargerEtat);
+CARTE.grillages=function(){ return GRI; };
+CARTE.portails=function(){ return POR; };
 
 var ZSV=[];
 paquet=(function(orig){ return function(){ var p=orig(); p.zones_sans_voiture=ZSV.map(function(z){ return z.slice(); }); return p; }; })(paquet);
@@ -213009,6 +213086,8 @@ function pisteParDefaut(){
   return out;
 }
 function pisteObstacles(){
+  /* la piste d'obstacles de l'ENSOA n'appartient qu'à la Corrida : les autres projets n'en ont pas */
+  if(window.PROJET && PROJET.id && PROJET.id!=='corrida-2027') return [];
   var src=PIST||pisteParDefaut();
   return src.map(function(a,i){ return {n:i+1, la:a[0], lo:a[1], az:a[2], nom:PISTE_NOM[i+1]}; });
 }
@@ -218298,6 +218377,150 @@ setTimeout(function(){
   pf.appendChild(b);
 },80);
 })();
+/* <marche50> -------------------------------------------------------
+   Pancartes de couloir, grillages et portails sur la carte (9 déc. 2026).
+   Types et données (pancarte, GRI, POR) avant ed_app10, avec ZSV.
+--------------------------------------------------------------- */
+(function(){
+ZONE_MATERIEL.push('pancarte');
+var FL50={d:'→ vers la droite', g:'← vers la gauche', h:'↑ tout droit', '':'aucune flèche'};
+
+/* ---------- pancartes : numéro et flèche côté coureurs ---------- */
+dessinerVehiculesCarte=(function(orig){
+  return function(){
+    orig();
+    if(!gEquip) return;
+    VEH.forEach(function(v){
+      if(v.t!=='pancarte') return;
+      var a=v.ang*Math.PI/180, ux=Math.cos(a), uz=Math.sin(a), m=Math.abs(X(v.lo+1/EQ_MLON)-X(v.lo));
+      function pt(x,z){ var q=vPoint(v,ux*x-uz*z,uz*x+ux*z); return [X(q[1]),Y(q[0])]; }
+      function d(L){ return L.map(function(c,i){ var p=pt(c[0],c[1]); return (i?'L':'M')+p[0].toFixed(2)+' '+p[1].toFixed(2); }).join(''); }
+      /* la flèche, dessinée devant la face (côté +z, celui des coureurs) */
+      var fl=v.fl||'', F=null;
+      if(fl==='d') F=[[-0.55,0.9],[0.55,0.9]];
+      else if(fl==='g') F=[[0.55,0.9],[-0.55,0.9]];
+      else if(fl==='h') F=[[0,1.45],[0,0.35]];
+      if(F){
+        var bx=F[1][0]-F[0][0], bz=F[1][1]-F[0][1], L=Math.hypot(bx,bz), tx=bx/L, tz=bz/L, h=0.32;
+        var tete=[[F[1][0]-tx*h-tz*h*0.8,F[1][1]-tz*h+tx*h*0.8],F[1],[F[1][0]-tx*h+tz*h*0.8,F[1][1]-tz*h-tx*h*0.8]];
+        [['#0B1019',5],['#FFFFFF',2.4]].forEach(function(s){
+          gEquip.appendChild(el('path',{d:d(F)+d(tete),fill:'none',stroke:s[0],'stroke-width':s[1],'vector-effect':'non-scaling-stroke',
+            'stroke-linecap':'round','stroke-linejoin':'round','pointer-events':'none'}));
+        });
+      }
+      if(v.txt){
+        var c=pt(0,fl==='h' ? 2.1 : 1.75);
+        var t=el('text',{x:c[0].toFixed(2), y:c[1].toFixed(2), 'font-size':Math.max(0.2,m*0.95).toFixed(2), 'text-anchor':'middle', 'dominant-baseline':'central',
+          fill:'#FFFFFF', stroke:'#0B1019', 'stroke-width':Math.max(0.05,m*0.2).toFixed(2), 'paint-order':'stroke', 'font-weight':800, 'pointer-events':'none'});
+        t.textContent=v.txt;
+        gEquip.appendChild(t);
+      }
+    });
+  };
+})(dessinerVehiculesCarte);
+
+/* ---------- grillages (noir, liseré clair pour le fond sombre) et portails ---------- */
+function longueur50(g){ var L=0; for(var i=1;i<g.pts.length;i++) L+=metresEntre(g.pts[i-1],g.pts[i]); return L; }
+function chemin50(g){ return g.pts.map(function(p,i){ return (i?'L':'M')+X(p[1]).toFixed(1)+' '+Y(p[0]).toFixed(1); }).join(''); }
+function hauteurTexte50(h){ return (+h).toFixed(2).replace('.',','); }
+dessinerEquip=(function(orig){
+  return function(){
+    orig();
+    if(!gEquip) return;
+    var avant=gEquip.firstChild;
+    function poser(e){ gEquip.insertBefore(e,avant); }
+    GRI.forEach(function(g){
+      var dd=chemin50(g);
+      poser(el('path',{d:dd,fill:'none',stroke:'#C9CED4','stroke-width':7,'vector-effect':'non-scaling-stroke','stroke-linejoin':'round','stroke-linecap':'round','pointer-events':'none'}));
+      var p=el('path',{d:dd,fill:'none',stroke:'#111316','stroke-width':4,'vector-effect':'non-scaling-stroke','stroke-linejoin':'round','stroke-linecap':'round','pointer-events':'stroke'});
+      var tt=el('title',{}); tt.textContent='Grillage noir de '+hauteurTexte50(g.h)+' m, '+Math.round(longueur50(g))+' m.';
+      p.appendChild(tt); poser(p);
+    });
+    POR.forEach(function(g){
+      var dd=chemin50(g);
+      poser(el('path',{d:dd,fill:'none',stroke:'#0B1019','stroke-width':8,'vector-effect':'non-scaling-stroke','stroke-linecap':'butt','pointer-events':'none'}));
+      var p=el('path',{d:dd,fill:'none',stroke:'#E0453A','stroke-width':5,'vector-effect':'non-scaling-stroke','stroke-linecap':'butt','pointer-events':'stroke'});
+      var tt=el('title',{}); tt.textContent='Portail de '+String(Math.round(longueur50(g)*10)/10).replace('.',',')+' m dans le grillage ('+hauteurTexte50(g.h)+' m de haut).';
+      p.appendChild(tt); poser(p);
+    });
+  };
+})(dessinerEquip);
+
+/* ---------- bilan ---------- */
+majEquip=(function(orig){
+  return function(){
+    orig();
+    var s=[], np=VEH.filter(function(v){ return v.t==='pancarte'; }).length;
+    if(np) s.push(np+' pancarte'+(np>1?'s':'')+' de couloir');
+    if(GRI.length){
+      var L=0; GRI.forEach(function(g){ L+=longueur50(g); });
+      s.push('grillage '+Math.round(L)+' m ('+hauteurTexte50(GRI[0].h)+' m de haut)'+(POR.length ? ', '+POR.length+' portail'+(POR.length>1?'s':'') : ''));
+    }
+    if(!s.length) return;
+    var tn=pVeh.firstChild, ajout=s.join(' · ').replace(/^./,function(c){ return c.toUpperCase(); })+'.';
+    if(tn && tn.nodeType===3 && tn.data.trim()) tn.data=tn.data.replace(/\.\s*$/,'')+' · '+ajout;
+    else pVeh.insertBefore(document.createTextNode(ajout),pVeh.firstChild);
+    pVeh.hidden=false;
+  };
+})(majEquip);
+
+/* ---------- pancarte sélectionnée : numéro et flèche modifiables ---------- */
+majOutilsEq=(function(orig){
+  return function(){
+    orig();
+    var row=outilsEq.querySelector('.l-pancarte50');
+    if(!SELC || SELC.type!=='v' || SELC.o.t!=='pancarte'){ if(row) row.remove(); return; }
+    var v=SELC.o;
+    if(!row){
+      row=document.createElement('div'); row.className='l l-pancarte50';
+      var lab=document.createElement('label'); lab.textContent='Texte ';
+      var inp=document.createElement('input'); inp.type='text'; inp.maxLength=12; inp.size=6; inp.className='pancarte50-txt';
+      var sel=document.createElement('select'); sel.className='pancarte50-fl';
+      ['d','g','h',''].forEach(function(k){ var o=document.createElement('option'); o.value=k; o.textContent=FL50[k]; sel.appendChild(o); });
+      lab.appendChild(inp); row.appendChild(lab); row.appendChild(sel);
+      inp.addEventListener('input',function(){ var w=row.__v; if(!w) return; w.txt=inp.value.trim(); majEquip(); marquerModifie(); });
+      inp.addEventListener('change',function(){ memoriserEquip(); });
+      sel.addEventListener('change',function(){ var w=row.__v; if(!w) return; w.fl=sel.value; majEquip(); marquerModifie(); memoriserEquip(); });
+      var info=outilsEq.querySelector('small');
+      outilsEq.insertBefore(row,info||null);
+    }
+    row.__v=v;
+    var i=row.querySelector('input'), s=row.querySelector('select');
+    if(document.activeElement!==i) i.value=v.txt||'';
+    if(document.activeElement!==s) s.value=v.fl||'';
+  };
+})(majOutilsEq);
+
+/* ---------- pose depuis le menu Ajouter ---------- */
+function lancerPosePancarte50(){
+  poseJalon=false; majPose();
+  POSE_CARTE={type:'pancarte', cat:''};
+  majPoseCarte();
+  dire('Clique sur la carte pour poser la pancarte. Échap pour annuler.','');
+}
+document.addEventListener('pointerdown',function(ev){
+  if(!POSE_CARTE || ev.button!==0 || POSE_CARTE.type!=='pancarte') return;
+  if(!(ev.target && ev.target.closest && ev.target.closest('#map'))) return;
+  ev.preventDefault(); ev.stopImmediatePropagation();
+  var w=toWorld(ev);
+  POSE_CARTE=null; majPoseCarte();
+  var v=CARTE.ajouterVehicule('pancarte',versLat(w.y),versLon(w.x),0);
+  v.txt='?'; v.fl='d';
+  majEquip(); memoriserEquip();
+  selectionnerC({type:'v', o:v});
+  dire('Pancarte posée : tape son numéro dans le panneau. Glisse-la pour l’ajuster, R pour la tourner de 15°, clic droit pour la retirer.','ok');
+},true);
+setTimeout(function(){
+  if(window.CONSULTATION) return;
+  var pa=document.querySelector('.bar .menu[data-m="ajout"] .menu-pop');
+  if(!pa) return;
+  var b=document.createElement('button'); b.type='button'; b.textContent='🪧 Pancarte de couloir (numéro et flèche)';
+  b.title='Puis clic sur la carte. Sélectionne-la pour changer son numéro et sa flèche ; R pour la tourner de 15°. La face lisible regarde vers les coureurs qui arrivent.';
+  b.onclick=function(){ lancerPosePancarte50(); };
+  pa.appendChild(b);
+},75);
+})();
+/* </marche50> */
 /* <tracer> ---------------------------------------------------------
    Tracé dessiné au clic. Un projet neuf n'a aucun tracé : premier clic
    sur la carte = le départ, chaque clic suivant ajoute un point (le
