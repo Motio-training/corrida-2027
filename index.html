@@ -211517,12 +211517,14 @@ function dessinerEquip(){
   }
   BAR.forEach(function(b){ traitBarriere(b,false); });
   ancrages.forEach(function(b){ traitBarriere(b,true); });
-  /* piquets de la rubalise : un point blanc cerclé de noir */
+  /* piquets de la rubalise : un point blanc cerclé de noir, qu'on glisse ou retire (clic droit) un par un */
   PIQ_CALC.forEach(function(p){
     var d='M'+X(p.lo).toFixed(1)+' '+Y(p.la).toFixed(1)+'l0 0';
     gEquip.appendChild(el('path',{d:d,stroke:'#0B1019','stroke-width':8,'stroke-linecap':'round','vector-effect':'non-scaling-stroke','pointer-events':'none'}));
-    var v=el('path',{d:d,stroke:'#FFFFFF','stroke-width':5,'stroke-linecap':'round','vector-effect':'non-scaling-stroke','pointer-events':'none'});
-    var tt=el('title',{}); tt.textContent='Piquet blanc de '+PIQUET_H.toFixed(2).replace('.',',')+' m qui tient la rubalise (ajouté automatiquement).';
+    gEquip.appendChild(el('path',{d:d,stroke:'#FFFFFF','stroke-width':5,'stroke-linecap':'round','vector-effect':'non-scaling-stroke','pointer-events':'none'}));
+    var v=el('path',{d:d,stroke:'transparent','stroke-width':16,'stroke-linecap':'round','vector-effect':'non-scaling-stroke','pointer-events':'stroke',style:'cursor:grab'});
+    v.__eq={type:'p', o:p};
+    var tt=el('title',{}); tt.textContent='Piquet blanc de '+PIQUET_H.toFixed(2).replace('.',',')+' m qui tient la rubalise. Glisse-le pour le déplacer, clic droit pour le retirer.';
     v.appendChild(tt);
     gEquip.appendChild(v);
   });
@@ -211533,6 +211535,7 @@ gEquip.addEventListener('contextmenu',function(ev){
   var e=ev.target && ev.target.__eq;
   if(!e) return;
   ev.preventDefault(); ev.stopPropagation();
+  if(e.type==='p'){ if(SELC && SELC.type==='p' && memePiquet(SELC,e.o)) SELC=null; dire(messagePiquetRetire(supprimerPiquet(e.o.la,e.o.lo)),''); return; }
   if(e.type==='b'){ var i=BAR.indexOf(e.o); if(i>=0) BAR.splice(i,1); dire('Barrière retirée.',''); }
   else { var j=RUB.indexOf(e.o); if(j>=0) RUB.splice(j,1); dire('Rubalise retirée.',''); }
   majEquip(); marquerModifie();
@@ -211558,6 +211561,101 @@ CARTE.ancrages=function(){ return ancragesRubalise(); };
 /* piquets de la rubalise (hors Corrida) : [{la,lo,piquet:true}] ; CARTE.piquetsRubalise() dit si le mode est actif */
 CARTE.piquets=function(){ ancragesRubalise(); return PIQ_CALC.slice(); };
 CARTE.piquetsRubalise=function(){ return RUB_PIQUETS ? {h:PIQUET_H, travee:TRAVEE_PIQUETS} : null; };
+/* Un piquet seul, déplacé ou retiré (10 déc. 2026). Dès qu'on tire ou retire
+   un piquet, la rubalise qui le porte est tenue « point par point » (r.expl,
+   comme les barrières d'ancrage retouchées dans la 3D) : chaque piquet devient
+   un point de la rubalise et l'on n'en ajoute plus tous les 5 m.
+   · tiré, la rubalise reste nouée à sa tête ;
+   · retiré, elle se tend entre les deux piquets voisins ;
+   · retiré au bout, le dernier tronçon de rubalise part avec lui ;
+   · une rubalise refermée sur elle-même le reste.
+   Un piquet partagé (deux rubalises qui se rejoignent) bouge ou part pour
+   toutes. Les piquets sont recalculés à chaque changement : on les repère
+   par leur position. Enregistré avec le tracé ; Ctrl+Z l'annule. */
+function memePiquet(a,b){ return !!(a && b) && Math.abs(a.la-b.la)<1e-7 && Math.abs(a.lo-b.lo)<1e-7; }
+/* les points de rubalise noués au piquet : [[rubalise, indice]] */
+function liensPiquet(la,lo,dejaCalcule){
+  if(!dejaCalcule) ancragesRubalise();
+  var L=[], c={la:la, lo:lo};
+  (RUB||[]).forEach(function(r){ (r._ancr||[]).forEach(function(q,k){ if(memePiquet({la:q[0], lo:q[1]},c)) L.push([r,k]); }); });
+  return L;
+}
+function piquetEn(la,lo){
+  for(var i=0;i<PIQ_CALC.length;i++) if(memePiquet(PIQ_CALC[i],{la:la, lo:lo})) return PIQ_CALC[i];
+  return null;
+}
+function piquetProche(la,lo,r){
+  var best=null, bd=r;
+  PIQ_CALC.forEach(function(q){ var d=metresEntre([la,lo],[q.la,q.lo]); if(d<bd){ bd=d; best=q; } });
+  return best;
+}
+function rubPointParPoint(r){
+  if(!r.expl){
+    r.pts=(r._ancr||r.pts).map(function(q){ return [q[0],q[1]]; });
+    r.angs=null;
+    r.expl=true;
+  }
+  if(!Array.isArray(r.angs) || r.angs.length!==r.pts.length){
+    var A=Array.isArray(r.angs) ? r.angs : [];
+    r.angs=r.pts.map(function(q,i){ return (A[i]===undefined) ? null : A[i]; });
+  }
+}
+/* début d'un glissé : la rubalise passe « point par point » ; on garde les liens */
+function saisirPiquet(la,lo){
+  var L=liensPiquet(la,lo);
+  L.forEach(function(x){ rubPointParPoint(x[0]); });
+  return L;
+}
+function poserPiquet(L,la,lo){
+  L.forEach(function(x){ if(x[0].pts[x[1]]) x[0].pts[x[1]]=[+la,+lo]; });
+}
+function deplacerPiquet(la,lo,la2,lo2){
+  var L=saisirPiquet(la,lo);
+  if(!L.length) return false;
+  poserPiquet(L,la2,lo2);
+  majEquip(); marquerModifie();
+  return true;
+}
+function supprimerPiquet(la,lo){
+  var L=saisirPiquet(la,lo);
+  if(!L.length) return null;
+  var par=new Map(), res={n:0, vides:0, bout:false};
+  L.forEach(function(x){ if(!par.has(x[0])) par.set(x[0],[]); if(par.get(x[0]).indexOf(x[1])<0) par.get(x[0]).push(x[1]); });
+  par.forEach(function(ks,r){
+    var n=r.pts.length, debut=ks.indexOf(0)>=0, fin=ks.indexOf(n-1)>=0, ferme=(n>3 && debut && fin);
+    res.n++;
+    ks.sort(function(a,b){ return b-a; }).forEach(function(k){ r.pts.splice(k,1); r.angs.splice(k,1); });
+    if(ferme){ r.pts.push(r.pts[0].slice()); r.angs.push(r.angs[0]); }
+    else if(debut || fin) res.bout=true;
+    if(r.pts.length<2){ var i=RUB.indexOf(r); if(i>=0) RUB.splice(i,1); res.vides++; }
+  });
+  majEquip(); marquerModifie();
+  return res;
+}
+function messagePiquetRetire(res){
+  if(!res) return 'Ce piquet n’existe plus.';
+  if(res.vides && res.vides===res.n) return 'Piquet retiré avec le dernier tronçon de rubalise.';
+  if(res.bout) return 'Piquet du bout retiré avec son tronçon de rubalise.';
+  return 'Piquet retiré : la rubalise est tendue entre les deux piquets voisins.';
+}
+/* ce qu'il tient : {n rubalises, r, k, N, bout, voisins:[[la,lo]]} */
+function infoPiquet(la,lo,dejaCalcule){
+  var L=liensPiquet(la,lo,dejaCalcule);
+  if(!L.length) return null;
+  var c={la:la, lo:lo}, rubs=[], vois=[], bout=false;
+  L.forEach(function(x){
+    var A=x[0]._ancr||[], n=A.length;
+    var ferme=n>3 && memePiquet({la:A[0][0], lo:A[0][1]},{la:A[n-1][0], lo:A[n-1][1]});
+    if(rubs.indexOf(x[0])<0) rubs.push(x[0]);
+    if(!ferme && (x[1]===0 || x[1]===n-1)) bout=true;
+    [x[1]-1,x[1]+1].forEach(function(j){ var q=A[j]; if(q && !memePiquet({la:q[0], lo:q[1]},c)) vois.push([q[0],q[1]]); });
+  });
+  return {n:rubs.length, r:L[0][0], k:L[0][1], N:(L[0][0]._ancr||[]).length, bout:bout, voisins:vois};
+}
+CARTE.infoPiquet=function(la,lo){ return infoPiquet(la,lo); };
+CARTE.trouverPiquet=function(la,lo){ ancragesRubalise(); return piquetEn(la,lo)||piquetProche(la,lo,RAYON_REUTIL); };
+CARTE.deplacerPiquet=deplacerPiquet;
+CARTE.supprimerPiquet=function(la,lo){ var res=supprimerPiquet(la,lo); return res ? messagePiquetRetire(res) : null; };
 CARTE.equipModifie=function(){ majEquip(); marquerModifie(); };
 /* les barrières posées ensemble forment une rangée (même identifiant g) */
 CARTE.nouveauGroupe=function(){
@@ -211615,7 +211713,7 @@ function orientationEquip(s){
 }
 /* rotation autour du centre de la sélection */
 function tournerEquip(s,delta){
-  if(!s || !delta) return;
+  if(!s || !delta || s.type==='p') return;
   var c=centreEquip(s), d=delta*Math.PI/180, co=Math.cos(d), si=Math.sin(d);
   function rot(x,z){ var dx=x-c.x, dz=z-c.z; return [c.x+dx*co-dz*si, c.z+dx*si+dz*co]; }
   if(s.type==='r'){
@@ -211680,6 +211778,7 @@ function relierEquip(liste,mode){
           message:nouv.length+' barrière'+(nouv.length>1?'s':'')+' ajoutée'+(nouv.length>1?'s':'')+' : l’ensemble forme une rangée de '+rg.length+' barrières.'};
 }
 function supprimerEquip(s){
+  if(s.type==='p') return messagePiquetRetire(supprimerPiquet(s.la,s.lo));
   if(s.type==='r'){ var i=RUB.indexOf(s.o); if(i>=0) RUB.splice(i,1); }
   else elementsEquip(s).forEach(function(b){ var j=BAR.indexOf(b); if(j>=0) BAR.splice(j,1); });
   majEquip(); marquerModifie();
@@ -211792,6 +211891,12 @@ function dBarriere(b){
 }
 function validerSelC(){
   if(!SELC) return;
+  if(SELC.type==='p'){
+    var pq=piquetEn(SELC.la,SELC.lo)||piquetProche(SELC.la,SELC.lo,RAYON_REUTIL);
+    if(!pq){ SELC=null; return; }
+    SELC.o=pq; SELC.la=pq.la; SELC.lo=pq.lo;
+    return;
+  }
   if(SELC.type==='r'){ if(RUB.indexOf(SELC.o)<0) SELC=null; return; }
   if(SELC.type==='b'){ if(BAR.indexOf(SELC.o)<0) SELC=null; return; }
   SELC.liste=SELC.liste.filter(function(b){ return BAR.indexOf(b)>=0; });
@@ -211806,6 +211911,11 @@ function dessinerSelectionCarte(){
       var d='';
       SELC.o.pts.forEach(function(p,i){ d+=(i?'L':'M')+X(p[1]).toFixed(1)+' '+Y(p[0]).toFixed(1); });
       gEquip.appendChild(el('path',Object.assign({d:d,'stroke-width':11},att)));
+    } else if(SELC.type==='p'){
+      var dp='M'+X(SELC.lo).toFixed(1)+' '+Y(SELC.la).toFixed(1)+'l0 0';
+      gEquip.appendChild(el('path',Object.assign({d:dp,'stroke-width':20},att,{'stroke-opacity':0.8})));
+      gEquip.appendChild(el('path',{d:dp,stroke:'#0B1019','stroke-width':8,'stroke-linecap':'round','vector-effect':'non-scaling-stroke','pointer-events':'none'}));
+      gEquip.appendChild(el('path',{d:dp,stroke:'#FFFFFF','stroke-width':5,'stroke-linecap':'round','vector-effect':'non-scaling-stroke','pointer-events':'none'}));
     } else elementsEquip(SELC).forEach(function(b){ gEquip.appendChild(el('path',Object.assign({d:dBarriere(b),'stroke-width':13},att))); });
   }
   majOutilsEq();
@@ -211820,6 +211930,18 @@ function majOutilsEq(){
   if(!outilsEq) return;
   var s=SELC;
   if(!s){ outilsEq.hidden=true; outilsEq.__h=''; return; }
+  if(s.type==='p'){
+    var inf=infoPiquet(s.la,s.lo,true)||{n:0};
+    var hp='<div class="l"><b>📍 Piquet blanc de '+PIQUET_H.toFixed(2).replace('.',',')+' m</b><small>'+
+      (inf.n>1 ? 'il tient '+inf.n+' rubalises' : (inf.r ? 'piquet '+(inf.k+1)+' sur '+inf.N+' de la rubalise' : ''))+
+      '</small><span style="flex:1"></span><button data-a="fermer" title="Désélectionner (Échap)">✕</button></div>'+
+      '<div class="l">'+(inf.r ? '<button data-a="rubPiq">〰 Toute la rubalise</button>' : '')+'<button data-a="suppr" class="danger">Supprimer (Suppr)</button></div>'+
+      '<small>Glisse-le pour le déplacer : la rubalise reste nouée à sa tête. '+
+      (inf.bout ? 'Supprimé, il part avec le dernier tronçon de rubalise.' : 'Supprimé, la rubalise se tend entre les deux piquets voisins.')+'</small>';
+    if(outilsEq.__h!==hp){ outilsEq.innerHTML=hp; outilsEq.__h=hp; }
+    outilsEq.hidden=false;
+    return;
+  }
   var titre, extra='';
   if(s.type==='b'){ var rg=rangeeEquip(s.o); titre='🚧 Barrière municipale'; if(rg) extra='<button data-a="rangee">Toute la rangée ('+rg.length+')</button>'; }
   else if(s.type==='g'){ titre='🚧 Rangée de '+s.liste.length+' barrières'; extra='<button data-a="seule">Une seule barrière</button>'; }
@@ -211843,7 +211965,8 @@ outilsEq.addEventListener('click',function(ev){
   else if(a==='rg' || a==='rd' || a==='r90') tournerEquip(s,a==='rg'?-15:(a==='rd'?15:90));
   else if(a==='rangee'){ var rg=rangeeEquip(s.o); if(rg) selectionnerC({type:'g', liste:rg, o:s.o}); }
   else if(a==='seule') selectionnerC({type:'b', o:s.o});
-  else if(a==='suppr'){ supprimerEquip(s); selectionnerC(null); dire('Supprimé, dans la 3D aussi.',''); }
+  else if(a==='rubPiq'){ var ip=infoPiquet(s.la,s.lo); if(ip && ip.r) selectionnerC({type:'r', o:ip.r}); }
+  else if(a==='suppr'){ var ms=supprimerEquip(s); selectionnerC(null); dire(ms||'Supprimé, dans la 3D aussi.',''); }
   else if(a==='relierRub' || a==='relierBar'){
     var res=relierEquip(s.liste,a==='relierRub'?'rub':'bar');
     if(!res){ dire('Ces barrières se touchent déjà : aucune barrière à ajouter.',''); return; }
@@ -211856,6 +211979,14 @@ gEquip.addEventListener('pointerdown',function(ev){
   if(!e || ev.button!==0) return;
   ev.preventDefault(); ev.stopPropagation();
   ignorerClic=true;
+  if(e.type==='p'){
+    var sp=(SELC && SELC.type==='p' && memePiquet(SELC,e.o)) ? SELC : {type:'p', o:e.o, la:e.o.la, lo:e.o.lo};
+    selectionnerC(sp);
+    var wp=toWorld(ev);
+    glisseEq={s:sp, x0:ev.clientX, y0:ev.clientY, la0:versLat(wp.y), lo0:versLon(wp.x), bouge:false, avant:[[sp.la,sp.lo]], liens:null, cible:null};
+    try{ svg.setPointerCapture(ev.pointerId); }catch(er){}
+    return;
+  }
   if((ev.ctrlKey || ev.metaKey || ev.shiftKey) && e.type==='b'){ basculerMultiC(e.o); return; }
   var t=Date.now(), dbl=(clicEq.o===e.o && t-clicEq.t<420);
   clicEq={o:e.o, t:t};
@@ -211879,6 +212010,15 @@ svg.addEventListener('pointermove',function(ev){
   if(!g.bouge && Math.hypot(ev.clientX-g.x0,ev.clientY-g.y0)<3) return;
   g.bouge=true;
   var w=toWorld(ev), dla=versLat(w.y)-g.la0, dlo=versLon(w.x)-g.lo0;
+  if(g.s.type==='p'){
+    /* la rubalise ne passe « point par point » qu'au premier vrai mouvement */
+    if(!g.liens) g.liens=saisirPiquet(g.avant[0][0],g.avant[0][1]);
+    g.cible=[g.avant[0][0]+dla, g.avant[0][1]+dlo];
+    poserPiquet(g.liens,g.cible[0],g.cible[1]);
+    g.s.la=g.cible[0]; g.s.lo=g.cible[1]; SELC=g.s;
+    dessinerEquip();
+    return;
+  }
   if(g.s.type==='r') g.s.o.pts=g.avant.map(function(q){ return [q[0]+dla,q[1]+dlo]; });
   else elementsEquip(g.s).forEach(function(b,i){ b.la=g.avant[i][0]+dla; b.lo=g.avant[i][1]+dlo; });
   dessinerEquip();
@@ -211888,7 +212028,8 @@ function finGlisseEq(ev){
   if(!g) return;
   glisseEq=null;
   try{ svg.releasePointerCapture(ev.pointerId); }catch(er){}
-  if(g.bouge){ majEquip(); marquerModifie(); dire('Déplacé : la 3D est déjà à jour.',''); }
+  if(g.bouge){ majEquip(); marquerModifie();
+    dire(g.s.type==='p' && g.cible ? 'Piquet déplacé de '+metresEntre(g.avant[0],g.cible).toFixed(1).replace('.',',')+' m : la rubalise reste nouée à sa tête. La 3D est déjà à jour.' : 'Déplacé : la 3D est déjà à jour.',''); }
 }
 svg.addEventListener('pointerup',finGlisseEq);
 svg.addEventListener('pointercancel',finGlisseEq);
@@ -211903,7 +212044,7 @@ document.addEventListener('keydown',function(ev){
   var t=ev.target;
   if(t && (t.tagName==='INPUT' || t.tagName==='TEXTAREA' || t.tagName==='SELECT')) return;
   if(ev.key==='Escape') selectionnerC(null);
-  else if(ev.key==='Delete' || ev.key==='Backspace'){ ev.preventDefault(); supprimerEquip(SELC); selectionnerC(null); dire('Supprimé, dans la 3D aussi.',''); }
+  else if(ev.key==='Delete' || ev.key==='Backspace'){ ev.preventDefault(); var ms=supprimerEquip(SELC); selectionnerC(null); dire(ms||'Supprimé, dans la 3D aussi.',''); }
   else if((ev.key==='r' || ev.key==='R') && !ev.ctrlKey && !ev.metaKey && !ev.altKey) tournerEquip(SELC,ev.shiftKey?-15:15);
 });
 majEquip();
@@ -212246,7 +212387,7 @@ validerSelC=(function(orig){ return function(){ if(SELC && SELC.type==='v'){ if(
 supprimerEquip=(function(orig){
   return function(s){
     if(s && s.type==='v'){ var i=VEH.indexOf(s.o); if(i>=0) VEH.splice(i,1); majEquip(); marquerModifie(); return; }
-    orig(s);
+    return orig(s);
   };
 })(supprimerEquip);
 dessinerSelectionCarte=(function(orig){
@@ -218797,7 +218938,7 @@ function relierTapis51(seulement){
 
 /* ---------- la sélection de la carte connaît les fils ---------- */
 validerSelC=(function(orig){ return function(){ if(SELC && SELC.type==='f'){ if(FILS.indexOf(SELC.o)<0) SELC=null; return; } orig(); }; })(validerSelC);
-supprimerEquip=(function(orig){ return function(s){ if(s && s.type==='f'){ retirerFil51(s.o); return; } orig(s); }; })(supprimerEquip);
+supprimerEquip=(function(orig){ return function(s){ if(s && s.type==='f'){ retirerFil51(s.o); return; } return orig(s); }; })(supprimerEquip);
 tournerEquip=(function(orig){ return function(s,d){ if(s && s.type==='f') return; orig(s,d); }; })(tournerEquip);
 majOutilsEq=(function(orig){
   return function(){
@@ -219580,7 +219721,7 @@ majTracer();
    Chaque entrée : [nom attendu par le programme, fichier, octets, différé, absent sur iPhone].
    Les « différés » (piétons, coureurs d'ambiance, chien) arrivent après
    l'ouverture : la ville s'affiche sans les attendre. */
-window.VERSION_3D='2026-12-10c';
+window.VERSION_3D='2026-12-10d';
 window.CHARGEMENT_3D={scripts:["three.min.js","chargeurs.js","post.js","rgbe.js","ez-tree.js","musique.js","code3d.js"],
 actifs:[["chien_berger.glb","chien_berger.glb",914220,1,0],["spitz_nain.glb","spitz_nain.glb",1753480,1,0],["ciel_jour.hdr","ciel_jour.hdr",5451493,0,1],["mil_char.glb","mil_char.glb",912836,0,0],["mil_camion.glb","mil_camion.glb",685984,0,0],["mil_utilitaire.glb","mil_utilitaire.glb",556944,0,0],["mil_m4.glb","mil_m4.glb",744132,0,0],["Male_Adult_06.fbx","Male_Adult_06.fbx",548576,0,0],["m011_body_color.jpg","m011_body_color.webp",95170,0,0],["m011_body_normal.jpg","m011_body_normal.webp",116142,0,0],["m011_head_color.jpg","m011_head_color.webp",84912,0,0],["m011_head_normal.jpg","m011_head_normal.jpg",148468,0,0],["m011_opacity_color.png","m011_opacity_color.png",1435954,0,0],["Male_Adult_09.fbx","Male_Adult_09.fbx",522176,0,0],["m017_body_color.jpg","m017_body_color.webp",100696,0,0],["m017_body_normal.jpg","m017_body_normal.webp",106686,0,0],["m017_head_color.jpg","m017_head_color.webp",78522,0,0],["m017_head_normal.jpg","m017_head_normal.webp",94542,0,0],["m017_opacity_color.png","m017_opacity_color.png",999748,0,0],["Female_Adult_08.fbx","Female_Adult_08.fbx",594640,0,0],["f008_body_color.jpg","f008_body_color.webp",106168,0,0],["f008_body_normal.jpg","f008_body_normal.jpg",155734,0,0],["f008_head_color.jpg","f008_head_color.webp",84580,0,0],["f008_head_normal.jpg","f008_head_normal.jpg",146387,0,0],["f008_opacity_color.png","f008_opacity_color.png",1097156,0,0],["Female_Adult_01.fbx","Female_Adult_01.fbx",609152,0,0],["f001_body_color.jpg","f001_body_color.webp",113682,0,0],["f001_body_normal.jpg","f001_body_normal.webp",124174,0,0],["f001_head_color.jpg","f001_head_color.webp",96620,0,0],["f001_head_normal.jpg","f001_head_normal.jpg",127208,0,0],["f001_opacity_color.png","f001_opacity_color.png",884051,0,0],["Military_Male_02.fbx","Military_Male_02.fbx",573440,0,0],["sm024_body_color_bme.jpg","sm024_body_color_bme.webp",288392,0,0],["sm024_head_color_bme.jpg","sm024_head_color_bme.webp",197790,0,0],["sm024_body_normal.jpg","sm024_body_normal.webp",217124,0,0],["sm024_head_normal.jpg","sm024_head_normal.jpg",256841,0,0],["m_idle_neutral_01.fbx","m_idle_neutral_01.fbx",2418544,0,0],["m_walk_neutral_01.fbx","m_walk_neutral_01.fbx",994336,0,0],["m_run_neutral_01.fbx","m_run_neutral_01.fbx",868752,0,0],["Male_Adult_01.fbx","Male_Adult_01.fbx",521472,1,0],["m002_body_color.jpg","m002_body_color.webp",110610,1,0],["m002_body_normal.jpg","m002_body_normal.webp",80448,1,0],["m002_head_color.jpg","m002_head_color.webp",78380,1,0],["m002_head_normal.jpg","m002_head_normal.webp",67116,1,0],["m002_opacity_color.png","m002_opacity_color.png",1301557,1,0],["Male_Adult_08.fbx","Male_Adult_08.fbx",508784,1,0],["m014_body_color.jpg","m014_body_color.webp",59336,1,0],["m014_body_normal.jpg","m014_body_normal.webp",119192,1,0],["m014_head_color.jpg","m014_head_color.webp",90222,1,0],["m014_head_normal.jpg","m014_head_normal.jpg",100268,1,0],["m014_opacity_color.png","m014_opacity_color.png",1303160,1,0],["f_walk_neutral_01.fbx","f_walk_neutral_01.fbx",993792,1,0],["Female_Adult_05.fbx","Female_Adult_05.fbx",594160,1,0],["f005_body_color.jpg","f005_body_color.webp",204066,1,0],["f005_body_normal.jpg","f005_body_normal.webp",133076,1,0],["f005_head_color.jpg","f005_head_color.webp",69784,1,0],["f005_head_normal.jpg","f005_head_normal.webp",70300,1,0],["f005_opacity_color.png","f005_opacity_color.png",1441846,1,0],["Female_Adult_07.fbx","Female_Adult_07.fbx",591744,1,0],["f007_body_color.jpg","f007_body_color.webp",87096,1,0],["f007_body_normal.jpg","f007_body_normal.jpg",190423,1,0],["f007_head_color.jpg","f007_head_color.webp",84544,1,0],["f007_head_normal.jpg","f007_head_normal.webp",101544,1,0],["f007_opacity_color.png","f007_opacity_color.png",1148626,1,0],["f_idle_neutral_01.fbx","f_idle_neutral_01.fbx",2959360,1,0],["Police_Male_01.fbx","Police_Male_01.fbx",602400,0,0],["m220_body_color.jpg","m220_body_color.webp",44322,0,0],["m220_body_normal.jpg","m220_body_normal.webp",118024,0,0],["m220_head_color.jpg","m220_head_color.webp",79076,0,0],["m220_head_normal.jpg","m220_head_normal.webp",232760,0,0],["m220_equipment_color.jpg","m220_equipment_color.webp",22068,0,0],["m220_equipment_normal.jpg","m220_equipment_normal.webp",52514,0,0],["Military_Male_01.fbx","Military_Male_01.fbx",908640,1,0],["sm002_body_color_bme.jpg","sm002_body_color_bme.webp",324422,1,0],["sm002_body_normal.jpg","sm002_body_normal.webp",167848,1,0],["sm002_equipment_color_bme.jpg","sm002_equipment_color_bme.webp",79026,1,0],["sm002_equipment_normal.jpg","sm002_equipment_normal.webp",35670,1,0],["sm002_helmet_color_bme.jpg","sm002_helmet_color_bme.webp",167770,1,0],["sm002_helmet_normal.jpg","sm002_helmet_normal.webp",193244,1,0],["sm002_head_color.jpg","sm002_head_color.webp",86618,1,0],["sm002_head_normal.jpg","sm002_head_normal.webp",195020,1,0],["sm002_combat_knife_color.jpg","sm002_combat_knife_color.webp",29400,1,0],["Sports_Male_02.fbx","Sports_Male_02.fbx",538656,1,1],["m301_body_color.jpg","m301_body_color.webp",97546,1,1],["m301_body_normal.jpg","m301_body_normal.webp",48852,1,1],["m301_head_color.jpg","m301_head_color.webp",84524,1,1],["m301_head_normal.jpg","m301_head_normal.webp",36108,1,1],["Sports_Male_04.fbx","Sports_Male_04.fbx",536704,1,1],["m026_body_color.jpg","m026_body_color.webp",74934,1,1],["m026_body_normal.jpg","m026_body_normal.webp",37554,1,1],["m026_head_color.jpg","m026_head_color.webp",92358,1,1],["m026_head_normal.jpg","m026_head_normal.webp",52522,1,1],["Sports_Female_02.fbx","Sports_Female_02.fbx",600576,1,1],["f013_body_color.jpg","f013_body_color.webp",62666,1,1],["f013_body_normal.jpg","f013_body_normal.webp",44672,1,1],["f013_head_color.jpg","f013_head_color.webp",60958,1,1],["f013_head_normal.jpg","f013_head_normal.webp",30414,1,1],["f013_opacity_color.png","f013_opacity_color.png",308056,1,1],["Male_Adult_02.fbx","Male_Adult_02.fbx",539920,1,0],["m003_body_color.jpg","m003_body_color.webp",78930,1,0],["m003_body_normal.jpg","m003_body_normal.webp",44480,1,0],["m003_head_color.jpg","m003_head_color.webp",69996,1,0],["m003_head_normal.jpg","m003_head_normal.webp",33346,1,0],["m003_opacity_color.png","m003_opacity_color.png",284483,1,0],["Male_Adult_04.fbx","Male_Adult_04.fbx",571296,1,0],["m006_body_color.jpg","m006_body_color.webp",94410,1,0],["m006_body_normal.jpg","m006_body_normal.webp",67946,1,0],["m006_head_color.jpg","m006_head_color.webp",96182,1,0],["m006_head_normal.jpg","m006_head_normal.webp",24994,1,0],["m006_opacity_color.png","m006_opacity_color.png",335027,1,0],["Male_Adult_11.fbx","Male_Adult_11.fbx",487744,1,0],["m001_body_color.jpg","m001_body_color.webp",101406,1,0],["m001_body_normal.jpg","m001_body_normal.webp",46796,1,0],["m001_head_color.jpg","m001_head_color.webp",83756,1,0],["m001_head_normal.jpg","m001_head_normal.webp",22642,1,0],["Female_Adult_02.fbx","Female_Adult_02.fbx",580800,1,0],["f002_body_color.jpg","f002_body_color.webp",152526,1,0],["f002_body_normal.jpg","f002_body_normal.webp",57652,1,0],["f002_head_color.jpg","f002_head_color.webp",112142,1,0],["f002_head_normal.jpg","f002_head_normal.webp",39264,1,0],["f002_opacity_color.png","f002_opacity_color.png",297231,1,0],["Female_Adult_04.fbx","Female_Adult_04.fbx",635552,1,0],["f004_body_color.jpg","f004_body_color.webp",83810,1,0],["f004_body_normal.jpg","f004_body_normal.webp",50990,1,0],["f004_head_color.jpg","f004_head_color.webp",122492,1,0],["f004_head_normal.jpg","f004_head_normal.webp",30710,1,0],["f004_opacity_color.png","f004_opacity_color.png",284165,1,0],["Female_Adult_10.fbx","Female_Adult_10.fbx",509024,1,0],["f201_body_color.jpg","f201_body_color.webp",37122,1,0],["f201_body_normal.jpg","f201_body_normal.webp",36384,1,0],["f201_head_color.jpg","f201_head_color.webp",22908,1,0],["f201_head_normal.jpg","f201_head_normal.webp",10268,1,0],["f201_opacity_color.png","f201_opacity_color.png",119531,1,0],["ph_plastered_wall_02_diff.jpg","ph_plastered_wall_02_diff.webp",22506,0,0],["ph_plastered_wall_02_nor_gl.jpg","ph_plastered_wall_02_nor_gl.jpg",305654,0,0],["ph_plastered_wall_02_rough.jpg","ph_plastered_wall_02_rough.webp",1014,0,0],["ph_white_sandstone_blocks_02_diff.jpg","ph_white_sandstone_blocks_02_diff.jpg",264533,0,0],["ph_white_sandstone_blocks_02_nor_gl.jpg","ph_white_sandstone_blocks_02_nor_gl.webp",193472,0,0],["ph_white_sandstone_blocks_02_rough.jpg","ph_white_sandstone_blocks_02_rough.jpg",36017,0,0],["ph_clay_roof_tiles_02_diff.jpg","ph_clay_roof_tiles_02_diff.webp",184824,0,0],["ph_clay_roof_tiles_02_nor_gl.jpg","ph_clay_roof_tiles_02_nor_gl.webp",289250,0,0],["ph_clay_roof_tiles_02_rough.jpg","ph_clay_roof_tiles_02_rough.webp",9428,0,0],["ph_asphalt_04_diff.jpg","ph_asphalt_04_diff.jpg",274484,0,0],["ph_asphalt_04_nor_gl.jpg","ph_asphalt_04_nor_gl.jpg",330912,0,0],["ph_asphalt_04_rough.jpg","ph_asphalt_04_rough.webp",3604,0,0],["ph_square_concrete_pavers_diff.jpg","ph_square_concrete_pavers_diff.webp",160580,0,0],["ph_square_concrete_pavers_nor_gl.jpg","ph_square_concrete_pavers_nor_gl.webp",229046,0,0],["ph_square_concrete_pavers_rough.jpg","ph_square_concrete_pavers_rough.jpg",34720,0,0],["ph_leafy_grass_diff.jpg","ph_leafy_grass_diff.jpg",342220,0,0],["ph_leafy_grass_nor_gl.jpg","ph_leafy_grass_nor_gl.jpg",616048,0,0],["ph_leafy_grass_rough.jpg","ph_leafy_grass_rough.webp",10252,0,0],["ph_stone_wall_diff.jpg","ph_stone_wall_diff.jpg",223050,0,0],["ph_stone_wall_nor_gl.jpg","ph_stone_wall_nor_gl.webp",399686,0,0],["ph_stone_wall_rough.jpg","ph_stone_wall_rough.webp",5872,0,0],["ph_brick_wall_07_diff.jpg","ph_brick_wall_07_diff.jpg",290650,0,0],["ph_brick_wall_07_nor_gl.jpg","ph_brick_wall_07_nor_gl.jpg",366243,0,0],["ph_brick_wall_07_rough.jpg","ph_brick_wall_07_rough.webp",16082,0,0],["ph_gravel_road_diff.jpg","ph_gravel_road_diff.webp",95108,0,0],["ph_gravel_road_nor_gl.jpg","ph_gravel_road_nor_gl.webp",293138,0,0],["ph_gravel_road_rough.jpg","ph_gravel_road_rough.webp",12960,0,0],["ph2_roof_slates_02_diff.jpg","ph2_roof_slates_02_diff.webp",215980,0,1],["ph2_roof_slates_02_nor_gl.jpg","ph2_roof_slates_02_nor_gl.webp",299098,0,1],["ph2_roof_slates_02_rough.jpg","ph2_roof_slates_02_rough.webp",118502,0,1],["ph2_ceramic_roof_01_diff.jpg","ph2_ceramic_roof_01_diff.webp",192522,0,1],["ph2_ceramic_roof_01_nor_gl.jpg","ph2_ceramic_roof_01_nor_gl.webp",247920,0,1],["ph2_ceramic_roof_01_rough.jpg","ph2_ceramic_roof_01_rough.webp",100600,0,1],["ph2_beige_wall_001_diff.jpg","ph2_beige_wall_001_diff.webp",5320,0,1],["ph2_beige_wall_001_nor_gl.jpg","ph2_beige_wall_001_nor_gl.jpg",153434,0,1],["ph2_beige_wall_001_rough.jpg","ph2_beige_wall_001_rough.webp",91666,0,1],["ph2_plaster_stone_wall_01_diff.jpg","ph2_plaster_stone_wall_01_diff.webp",162952,0,1],["ph2_plaster_stone_wall_01_nor_gl.jpg","ph2_plaster_stone_wall_01_nor_gl.webp",354032,0,1],["ph2_plaster_stone_wall_01_rough.jpg","ph2_plaster_stone_wall_01_rough.webp",2984,0,1],["ph2_yellow_plaster_02_diff.jpg","ph2_yellow_plaster_02_diff.webp",124208,0,1],["ph2_yellow_plaster_02_nor_gl.jpg","ph2_yellow_plaster_02_nor_gl.webp",440916,0,1],["ph2_yellow_plaster_02_rough.jpg","ph2_yellow_plaster_02_rough.webp",34898,0,1],["hd_asphalt_04_diff.jpg","hd_asphalt_04_diff.jpg",1340238,0,0],["hd_asphalt_04_nor_gl.jpg","hd_asphalt_04_nor_gl.jpg",1299980,0,0],["hd_beige_wall_001_diff.jpg","hd_beige_wall_001_diff.webp",68064,0,0],["hd_beige_wall_001_nor_gl.jpg","hd_beige_wall_001_nor_gl.jpg",813689,0,0],["hd_clay_roof_tiles_02_diff.jpg","hd_clay_roof_tiles_02_diff.webp",675508,0,0],["hd_clay_roof_tiles_02_nor_gl.jpg","hd_clay_roof_tiles_02_nor_gl.jpg",964705,0,0],["hd_leafy_grass_diff.jpg","hd_leafy_grass_diff.jpg",1378339,0,0],["hd_leafy_grass_nor_gl.jpg","hd_leafy_grass_nor_gl.jpg",2158947,0,0],["hd_plastered_wall_02_diff.jpg","hd_plastered_wall_02_diff.webp",136926,0,0],["hd_plastered_wall_02_nor_gl.jpg","hd_plastered_wall_02_nor_gl.jpg",958861,0,0],["hd_square_concrete_pavers_diff.jpg","hd_square_concrete_pavers_diff.jpg",775462,0,0],["hd_square_concrete_pavers_nor_gl.jpg","hd_square_concrete_pavers_nor_gl.jpg",963679,0,0],["hd_white_sandstone_blocks_02_diff.jpg","hd_white_sandstone_blocks_02_diff.jpg",1068771,0,0],["hd_white_sandstone_blocks_02_nor_gl.jpg","hd_white_sandstone_blocks_02_nor_gl.webp",653854,0,0],["hd_yellow_plaster_02_diff.jpg","hd_yellow_plaster_02_diff.webp",526558,0,0],["hd_yellow_plaster_02_nor_gl.jpg","hd_yellow_plaster_02_nor_gl.jpg",1247761,0,0],["k2_car_hatchback.gltf","k2_car_hatchback.gltf",10952,0,0],["k2_car_hatchback.bin","k2_car_hatchback.bin",53564,0,0],["k2_car_sedan.gltf","k2_car_sedan.gltf",10928,0,0],["k2_car_sedan.bin","k2_car_sedan.bin",55332,0,0],["k2_car_stationwagon.gltf","k2_car_stationwagon.gltf",10970,0,0],["k2_car_stationwagon.bin","k2_car_stationwagon.bin",56172,0,0],["k2_citybits_texture.png","k2_citybits_texture.webp",9750,0,0],["r2_Hatchback.fbx","r2_Hatchback.fbx",53932,0,0],["r2_Sedan.fbx","r2_Sedan.fbx",55612,0,0],["r2_SUV.fbx","r2_SUV.fbx",59820,0,0],["r2_Van.fbx","r2_Van.fbx",55068,0,0],["r2_Pickup.fbx","r2_Pickup.fbx",58428,0,0]]};
 (function(){

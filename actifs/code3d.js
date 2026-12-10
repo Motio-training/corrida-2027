@@ -8857,7 +8857,7 @@ function brancherEquip(){
       if(L>0.05 && e.type==='pointerup'){
         deplacerSel(D.s,dx,dz);
         selectionnerEquip(D.s);
-        dire((D.s.type==='r'?'Rubalise déplacée':(D.s.type==='g'?'Rangée déplacée':(D.s.type==='m'?'Barrières déplacées':'Barrière déplacée')))+' de '+L.toFixed(1).replace('.',',')+' m. La carte est déjà à jour.');
+        dire((D.s.type==='p'?'Piquet déplacé':D.s.type==='r'?'Rubalise déplacée':(D.s.type==='g'?'Rangée déplacée':(D.s.type==='m'?'Barrières déplacées':'Barrière déplacée')))+' de '+L.toFixed(1).replace('.',',')+' m. La carte est déjà à jour.');
       }
     } else if(e.type==='pointerup') selectionnerEquip(D.s);
     return true;
@@ -32722,6 +32722,148 @@ var _bilanTexte50=bilanTexte;
 bilanTexte=function(){
   var t=_bilanTexte50(), b=CARTE.bilanEquip();
   return b.piquets ? t.replace(/\.$/,'')+', '+b.piquets+' piquet'+(b.piquets>1?'s':'')+' blanc'+(b.piquets>1?'s':'')+'.' : t;
+};
+
+/* ---------- un piquet seul : le tirer ou le retirer (10 déc. 2026) ----------
+   Une fois la rubalise en place, chaque piquet blanc se déplace ou se
+   supprime seul. Un clic sur un piquet le sélectionne (sélection 'p',
+   repérée par sa position : les piquets sont recalculés à chaque
+   changement). Tiré, la rubalise reste nouée à sa tête ; supprimé, elle se
+   tend entre les deux piquets voisins. La rubalise passe alors « point par
+   point » : la logique est dans la carte (CARTE.deplacerPiquet,
+   CARTE.supprimerPiquet), qui est mise à jour en même temps. */
+function memePiquet50(a,b){ return !!(a && b) && Math.abs(a.la-b.la)<1e-7 && Math.abs(a.lo-b.lo)<1e-7; }
+var V50=new THREE.Vector3();
+/* le piquet sous le pointeur, visé à l'écran (il ne fait que 3,5 cm de large) */
+function piquetSousPointeur50(ev){
+  var R=modePiquets50();
+  if(!R || !PIQ50.im || !CARTE.piquets || !CARTE.deplacerPiquet || !camera || !renderer) return null;
+  var L=CARTE.piquets(), rc=renderer.domElement.getBoundingClientRect(), mx=ev.clientX-rc.left, my=ev.clientY-rc.top;
+  var bd=(ev.pointerType==='touch') ? 22 : 12, best=null, cam=camera.position;
+  function ecran(x,y,z){
+    V50.set(x,y,z).applyMatrix4(monde.matrixWorld).project(camera);
+    return (V50.z>1 || V50.z<-1) ? null : [(V50.x+1)/2*rc.width, (1-V50.y)/2*rc.height];
+  }
+  L.forEach(function(q){
+    var x=pX(q.lo), z=pZ(q.la);
+    if(Math.hypot(x-cam.x,z-cam.z)>150) return;
+    var y=sol50(x,z), a=ecran(x,y,z), b=ecran(x,y+R.h,z);
+    if(!a || !b) return;
+    var d=distSeg(mx,my,a,b);
+    if(d<bd){ bd=d; best=q; }
+  });
+  if(!best) return null;
+  if(EQ.sel && EQ.sel.type==='p' && memePiquet50(EQ.sel,best)) return EQ.sel;
+  return {type:'p', o:best, la:best.la, lo:best.lo};
+}
+/* visée : le piquet passe avant la rubalise qu'il tient (survol compris) */
+var _viserEquipRayon50=viserEquipRayon;
+viserEquipRayon=function(ev){ return piquetSousPointeur50(ev) || _viserEquipRayon50(ev); };
+var _majSurvol50=majSurvol;
+majSurvol=function(h){
+  if(!h || h.type!=='p'){ _majSurvol50(h); return; }
+  var cle='p'+h.la+','+h.lo;
+  if(SURVOL.o===cle) return;
+  _majSurvol50({type:'r', o:{_noeuds:[[pX(h.lo),pZ(h.la)]]}});
+  SURVOL.o=cle;
+};
+var _centreSel50=centreSel;
+centreSel=function(s){ return (s && s.type==='p') ? {x:pX(s.lo), z:pZ(s.la)} : _centreSel50(s); };
+var _orientationSel50=orientationSel;
+orientationSel=function(s){ s=s||EQ.sel; return (s && s.type==='p') ? 0 : _orientationSel50(s); };
+var _tournerSel50=tournerSel;
+tournerSel=function(delta){ if(EQ.sel && EQ.sel.type==='p') return; _tournerSel50(delta); };
+var _deplacerSel50=deplacerSel;
+deplacerSel=function(s,dx,dz){
+  if(!s || s.type!=='p'){ _deplacerSel50(s,dx,dz); return; }
+  var la0=s.la, lo0=s.lo, la2=laDeZ(pZ(la0)+dz), lo2=loDeX(pX(lo0)+dx);
+  s.la=la2; s.lo=lo2; s._vois=null;
+  if(!CARTE.deplacerPiquet(la0,lo0,la2,lo2)){ s.la=la0; s.lo=lo0; }
+};
+/* aperçu : un piquet doré et la rubalise tendue vers ses voisins */
+var _apercu50=apercuDeplacement;
+apercuDeplacement=function(s,dx,dz){
+  if(!s || s.type!=='p'){ _apercu50(s,dx,dz); return; }
+  initApercu();
+  var R=modePiquets50(), h=R ? R.h : 1.2, x=pX(s.lo)+dx, z=pZ(s.la)+dz;
+  if(!s._vois){ var inf=CARTE.infoPiquet(s.la,s.lo); s._vois=inf ? inf.voisins : []; }
+  var arr=EQ.ligne.geometry.attributes.position.array, j=0, n=0;
+  function pt(px,pz){ arr[j++]=px; arr[j++]=sol50(px,pz)+h-0.06; arr[j++]=pz; n++; }
+  pt(x,z);
+  s._vois.forEach(function(v){ if(n<398){ pt(pX(v[1]),pZ(v[0])); pt(x,z); } });
+  EQ.ligne.geometry.attributes.position.needsUpdate=true;
+  EQ.ligne.geometry.setDrawRange(0,n);
+  EQ.ligne.geometry.computeBoundingSphere();
+  EQ.ghost.count=0; EQ.ghost.instanceMatrix.needsUpdate=true;
+  if(!PIQ50.fantome){
+    PIQ50.fantome=new THREE.Mesh(PIQ50.geo,new THREE.MeshBasicMaterial({color:0xf2b33d, transparent:true, opacity:0.7, depthWrite:false}));
+    PIQ50.fantome.renderOrder=10; PIQ50.fantome.frustumCulled=false;
+    monde.add(PIQ50.fantome);
+  }
+  PIQ50.fantome.geometry=PIQ50.geo;
+  PIQ50.fantome.position.set(x,sol50(x,z),z);
+  PIQ50.fantome.visible=true;
+};
+var _finApercu50=finApercu;
+finApercu=function(){ _finApercu50(); if(PIQ50.fantome) PIQ50.fantome.visible=false; };
+/* sélection : un anneau doré au pied du piquet, de petits anneaux sous ses voisins */
+var _majSurlignage50=majSurlignage;
+majSurlignage=function(){
+  var s=EQ.sel;
+  if(!s || s.type!=='p'){ _majSurlignage50(); return; }
+  EQ.sel=null; _majSurlignage50(); EQ.sel=s;
+  if(!EQ.matAnneau) EQ.matAnneau=new THREE.MeshBasicMaterial({color:0xF2B33D, transparent:true, opacity:0.95, depthWrite:false, side:THREE.DoubleSide});
+  function anneau(x,z,r){
+    var m=new THREE.Mesh(new THREE.RingGeometry(r*0.75,r,32),EQ.matAnneau);
+    m.rotation.x=-PI/2; m.position.set(x,sol50(x,z)+0.05,z); m.renderOrder=7;
+    EQ.anneaux.add(m);
+  }
+  anneau(pX(s.lo),pZ(s.la),0.45);
+  var inf=CARTE.infoPiquet(s.la,s.lo);
+  if(inf) inf.voisins.forEach(function(v){ anneau(pX(v[1]),pZ(v[0]),0.22); });
+};
+var _majPanneau50=majPanneauEquip;
+majPanneauEquip=function(){
+  var s=EQ.sel;
+  if(EQ.mode || !s || s.type!=='p'){ _majPanneau50(); return; }
+  var p=panneauEquip(), inf=CARTE.infoPiquet(s.la,s.lo)||{n:0}, R=modePiquets50();
+  var h='<div class="e3-eq-tete"><b>📍 Piquet blanc de '+(R ? R.h : 1.2).toFixed(2).replace('.',',')+' m</b><button class="e3-x" data-a="fermer" title="Fermer (Échap)">✕</button></div>'+
+    '<p>'+(inf.n>1 ? 'Il tient '+inf.n+' rubalises. ' : (inf.r ? 'Piquet '+(inf.k+1)+' sur '+inf.N+' de la rubalise'+(inf.bout ? ', au bout' : '')+'. ' : ''))+
+    'Tire-le : la rubalise reste nouée à sa tête.</p>'+
+    '<div class="e3-eq-ligne">'+(inf.r ? '<button data-a="rubpiq">Toute la rubalise</button>' : '')+'<button data-a="suppr" class="e3-danger">Supprimer (Suppr)</button></div>'+
+    '<p class="e3-discret">'+(inf.bout ? 'Supprimé, il part avec le dernier tronçon de rubalise.' : 'Supprimé, la rubalise se tend entre les deux piquets voisins.')+' Tout est reporté sur la carte.</p>';
+  if(p.__h!==h){ p.innerHTML=h; p.__h=h; }
+  p.hidden=false;
+};
+var _actionEquip50=actionEquip;
+actionEquip=function(a){
+  if(a==='rubpiq' && EQ.sel && EQ.sel.type==='p'){
+    var inf=CARTE.infoPiquet(EQ.sel.la,EQ.sel.lo);
+    if(inf && inf.r) selectionnerEquip({type:'r', o:inf.r});
+    return;
+  }
+  _actionEquip50(a);
+};
+var _supprimerSel50=supprimerSelEquip;
+supprimerSelEquip=function(){
+  var s=EQ.sel;
+  if(!s || s.type!=='p'){ _supprimerSel50(); return; }
+  deselectionnerEquip();
+  dire(CARTE.supprimerPiquet(s.la,s.lo)||'Ce piquet n’existe plus.');
+};
+/* après chaque reconstruction, le piquet choisi reste sélectionné s'il existe encore */
+var _reconstruireEquip50=reconstruireEquip;
+reconstruireEquip=function(){
+  var s=(EQ.sel && EQ.sel.type==='p') ? EQ.sel : null;
+  if(s) EQ.sel=null;
+  var r=_reconstruireEquip50.apply(this,arguments);
+  if(s){
+    var q=CARTE.trouverPiquet ? CARTE.trouverPiquet(s.la,s.lo) : null;
+    s._vois=null;
+    if(q){ s.o=q; s.la=q.la; s.lo=q.lo; EQ.sel=s; majSurlignage(); majPanneauEquip(); }
+    else deselectionnerEquip();
+  }
+  return r;
 };
 
 /* ---------- pancartes de couloir ---------- */
