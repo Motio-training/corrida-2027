@@ -12279,7 +12279,17 @@ function placerObstacle(g,o){
 function cheminGraviers(L){
   if(PH.chemin){ monde.remove(PH.chemin); PH.chemin.geometry.dispose(); PH.chemin=null; }
   var pts=[];
-  L.forEach(function(o){ pts.push(pX(o.lo),pZ(o.la)); });
+  /* la piste fait le tour par le coin nord-ouest : entre 8 et 9, puis 9 et 10, le chemin suit
+     la boucle relevée sur la photo IGN (10 déc. 2026) tant que ces obstacles sont à leur place */
+  var W89=[[46.416477,-0.223053],[46.416560,-0.223234]], W910=[[46.416978,-0.222954],[46.416920,-0.222732]];
+  function pres54(o,w,r){ return o && Math.hypot(pX(o.lo)-pX(w[1]),pZ(o.la)-pZ(w[0]))<r; }
+  var O={}; L.forEach(function(o){ O[o.n]=o; });
+  var tour89=pres54(O[8],W89[0],70) && pres54(O[9],W89[1],35), tour910=pres54(O[9],W910[0],35) && pres54(O[10],W910[1],70);
+  L.forEach(function(o){
+    if(o.n===9 && tour89) W89.forEach(function(w){ pts.push(pX(w[1]),pZ(w[0])); });
+    if(o.n===10 && tour910) W910.forEach(function(w){ pts.push(pX(w[1]),pZ(w[0])); });
+    pts.push(pX(o.lo),pZ(o.la));
+  });
   var tas=new Tas(8192);
   ruban(tas,pts,1.8,teinte(0xc4c4c0),0.12,2,2.4);
   if(!PH.matGrav){
