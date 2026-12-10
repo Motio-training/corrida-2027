@@ -218898,6 +218898,508 @@ setTimeout(function(){
 try{ majEquip(); }catch(e){ console.warn('chrono51 :',e); }
 })();
 /* </chrono51> */
+/* <catalogue55> ----------------------------------------------------
+   Un seul catalogue « Ajouter » pour la carte et la 3D (10 déc. 2026,
+   demande de Nicolas : tout ce qui se pose dans un espace doit se poser
+   dans l'autre, menus rangés et rapides d'accès).
+   - window.CATALOGUE55 : la liste commune (code, icône, nom, aide) rangée
+     par familles, et le constructeur du menu (recherche, récents, colonnes).
+     La 3D (section 55 de code3d.js) s'en sert avec ses propres actions.
+   - Codes : jalon, jalon_auto, bar (rangée de barrières), rub (rubalise),
+     v:<type> (tout le matériel rangé dans vehicules), zj (zone de
+     jalonnement), zam (zone d'aménagement), zsv (zone fermée), poi (point
+     de la ville), live (calque de la course en live, carte seulement).
+   - Carte : pose au clic de tout le matériel qui ne se posait qu'en 3D,
+     des rangées de barrières (clic au début, clic à la fin) et de la
+     rubalise (un clic par point, double-clic ou Entrée pour finir). On
+     peut faire glisser la carte entre deux clics.
+   - API pour la 3D : CARTE.ajouterPoi, zones de jalonnement dans
+     CARTE.zones / typeZone / typesZone / ajouterZone / changerTypeZone.
+   - Menu Fichier rangé en Travail / Parcours / Documents.
+--------------------------------------------------------------- */
+(function(){
+var CAT55=[
+  {t:'Jalonneurs et sécurité', l:[
+    ['jalon','🦺','Jalonneur','Un signaleur, posé au clic','signaleur benevole'],
+    ['jalon_auto','✨','Jalonneurs automatiques','Replace TOUS les jalonneurs aux points de décision du tracé (Ctrl+Z pour revenir)'],
+    ['v:policier','👮','Policier','','police securite agent'],
+    ['v:maitre_chien','🦮','Maître chien','','securite militaire'],
+    ['v:spitz','🐶','Chien (spitz)'],
+    ['v:tente_medicale','⛑','Poste de secours','','tente medicale secouriste croix rouge'],
+    ['v:ambulance','🚑','Ambulance','','secours vehicule pompiers']]},
+  {t:'Barrières et fléchage', l:[
+    ['bar','🚧','Rangée de barrières','Clic au début puis à la fin : barrières de 2 m bout à bout. Deux clics au même endroit : une barrière en travers','barriere vauban municipale'],
+    ['rub','〰','Rubalise','Un clic par point, double-clic ou Entrée pour finir','ruban balisage'],
+    ['v:pancarte','🪧','Pancarte de couloir','Numéro et flèche, face aux coureurs qui arrivent'],
+    ['v:fl_depart','🟢','Flèche Départ (sas)','','panneau direction'],
+    ['v:fl_village','🎫','Flèche Retrait dossards','','panneau direction village'],
+    ['v:fl_parking','🅿','Flèche Parking','','panneau direction voitures'],
+    ['v:fl_denfert','🏆','Flèche Salle Denfert','','panneau direction recompenses'],
+    ['v:panneau_info','ℹ','Panneau d’information','','plan affiche']]},
+  {t:'Départ, arrivée, chrono', l:[
+    ['v:arche_depart','🚦','Arche de départ','Se pose en travers du tracé le plus proche'],
+    ['v:arche','🏁','Arche d’arrivée','Se pose en travers du tracé le plus proche'],
+    ['v:sas_1','🟥','Panneau SAS 1','','vague depart'],
+    ['v:sas_2','🟦','Panneau SAS 2','','vague depart'],
+    ['v:sas_3','🟩','Panneau SAS 3','','vague depart'],
+    ['v:sas_4','🟧','Panneau SAS 4','','vague depart'],
+    ['v:tapis_chrono','⬛','Tapis de détection','En travers du tracé, relié au boîtier le plus proche'],
+    ['v:boitier_chrono','📟','Boîtier d’acquisition','','chronometrage puces'],
+    ['v:tente_chrono','⏱','Tente chronométrage','','chrono'],
+    ['v:sono','🔊','Scène et sono','','musique speaker estrade podium'],
+    ['v:eclairage','💡','Mât d’éclairage','','lumiere lampe projecteur nuit'],
+    ['v:table_puces','✂','Table récupération puces','','chrono arrivee']]},
+  {t:'Village et services', l:[
+    ['v:tente_accueil','🎟','Accueil et dossards','','tente inscription retrait'],
+    ['v:tente_consigne','🎒','Consigne','','tente sacs vestiaire'],
+    ['v:tente_ravito','🥤','Tente ravitaillement','','ravito boisson'],
+    ['v:table_ravito','🍌','Table de ravitaillement','','ravito eau boisson'],
+    ['v:food_truck','🚚','Food truck','','restauration buvette repas camion'],
+    ['v:wc','🚻','Toilettes (4 cabines)','','wc sanitaires']]},
+  {t:'Zones', l:[
+    ['zj','🔷','Zone de jalonnement','Chef de zone, matériel, fiches et récapitulatif'],
+    ['zam','🟨','Zone d’aménagement','Parking, village, échauffement, finishers, salle'],
+    ['zsv','⛔','Zone fermée à la circulation','Ni voitures garées ni circulation en 3D']]},
+  {t:'Véhicules militaires', l:[
+    ['v:char','🪖','Char','','vehicule armee blinde'],
+    ['v:camion','🚛','Camion militaire','','vehicule armee'],
+    ['v:utilitaire','🚙','Utilitaire militaire','','vehicule armee voiture']]},
+  {t:'Ville et divers', l:[
+    ['poi','📍','Point de la ville','Lieu remarquable, affiché sur la carte et en 3D'],
+    ['v:insigne','🎖','Insigne caché','Chasse aux insignes de la 3D'],
+    ['live','📡','Course en live','Barrières et lignes invisibles de la course en live (sur la carte)']]}
+];
+var RECENTS55='corrida-ajout-recents';
+function norm55(s){ return String(s||'').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g,'').replace(/[’']/g,' '); }
+function lireRecents55(){ try{ var r=JSON.parse(localStorage.getItem(RECENTS55)||'[]'); return Array.isArray(r) ? r : []; }catch(e){ return []; } }
+function noterRecent55(k){
+  var r=lireRecents55().filter(function(x){ return x!==k; });
+  r.unshift(k);
+  try{ localStorage.setItem(RECENTS55,JSON.stringify(r.slice(0,8))); }catch(e){}
+}
+function element55(k){
+  for(var i=0;i<CAT55.length;i++) for(var j=0;j<CAT55[i].l.length;j++) if(CAT55[i].l[j][0]===k) return CAT55[i].l[j];
+  return null;
+}
+(function(){
+  if(document.getElementById('style-cat55')) return;
+  var s=document.createElement('style'); s.id='style-cat55';
+  var B='.bar .cat55 ', E='#e3 .cat55 ';
+  s.textContent=[
+    '.bar .menu-pop.cat55-pop,#e3 .e3-pop.cat55-pop{width:min(790px,calc(100vw - 20px));max-height:calc(100vh - 70px);overflow:auto;padding:10px 12px 12px}',
+    '.cat55{display:flex;flex-direction:column;gap:9px;color:#E8EDF5}',
+    '.cat55-tete{display:flex;gap:8px;align-items:center}',
+    B+'input.cat55-q,'+E+'input.cat55-q{flex:1;min-width:0;font:inherit;font-size:13px;padding:7px 10px;border-radius:8px;border:1px solid #3a4a63;background:#0E141F;color:#E8EDF5;outline:none}',
+    B+'input.cat55-q:focus,'+E+'input.cat55-q:focus{border-color:#F2B33D}',
+    '.cat55-aide{font-size:11px;color:#98A3B6;white-space:nowrap}',
+    '.cat55-rec{display:flex;flex-wrap:wrap;gap:5px;align-items:center}',
+    '.cat55-rec>span{font-size:9.5px;letter-spacing:.12em;text-transform:uppercase;color:#98A3B6;margin-right:3px}',
+    B+'.cat55-rec button,'+E+'.cat55-rec button{width:auto;display:inline-flex;gap:5px;align-items:center;padding:4px 9px;border-radius:999px;font-size:12px;border:1px solid #3d6b8c;background:#1f3a5c;color:#E8EDF5}',
+    '.cat55-corps{column-width:225px;column-gap:16px}',
+    '.cat55-sec{break-inside:avoid;margin:0 0 10px;display:flex;flex-direction:column;gap:2px}',
+    '.cat55-sec h4{margin:0 0 3px;font:600 9.5px/1.3 "Roboto Mono",monospace;letter-spacing:.13em;text-transform:uppercase;color:#F2B33D;border-bottom:1px solid #2a3850;padding-bottom:3px}',
+    B+'.cat55-i,'+E+'.cat55-i{width:100%;display:flex;gap:8px;align-items:center;text-align:left;padding:4px 7px;font-size:12.5px;line-height:1.25;border-radius:6px;border:1px solid transparent;background:transparent;color:#E8EDF5;white-space:normal}',
+    B+'.cat55-i:hover,'+E+'.cat55-i:hover,'+B+'.cat55-i.sel,'+E+'.cat55-i.sel{border-color:#3a4a63;background:#1c2638;color:#F2B33D}',
+    B+'.cat55-i.on,'+E+'.cat55-i.on{border-color:#F2B33D;color:#F2B33D;background:rgba(242,179,61,.12)}',
+    '.cat55-i .ic,.cat55-rec .ic{width:20px;flex:none;text-align:center;font-size:15px;line-height:1}',
+    '.cat55-vide{font-size:12px;color:#98A3B6;padding:6px 2px}',
+    '.cat55-orig{display:none!important}',
+    '#pose55{position:absolute;top:10px;left:50%;transform:translateX(-50%);z-index:7;display:flex;gap:10px;align-items:center;max-width:calc(100% - 40px);background:rgba(14,20,31,.95);border:1px solid #F2B33D;border-radius:10px;padding:6px 8px 6px 12px;color:#E8EDF5;font-size:12.5px;box-shadow:0 8px 24px rgba(0,0,0,.45)}',
+    '#pose55 b{color:#F2B33D}',
+    '#pose55 small{color:#98A3B6}',
+    '#pose55 button{font:inherit;font-size:12px;padding:3px 9px;border-radius:7px;border:1px solid #34425a;background:#1c2638;color:#E8EDF5;cursor:pointer}',
+    '#pose55 button:hover{border-color:#F2B33D;color:#F2B33D}',
+    '#e3-poi55{position:absolute;left:12px;top:118px;width:300px;z-index:8;background:rgba(14,20,31,.96);border:1px solid #3a4a63;border-radius:14px;padding:12px 13px;display:flex;flex-direction:column;gap:8px;color:#E8EDF5;font-size:12.5px;box-shadow:0 10px 30px rgba(0,0,0,.5)}',
+    '#e3 #e3-poi55 input,#e3 #e3-poi55 textarea{font:inherit;font-size:13px;padding:6px 8px;border-radius:7px;border:1px solid #3a4a63;background:#0E141F;color:#E8EDF5;width:100%;box-sizing:border-box}',
+    '#e3-poi55 .l{display:flex;gap:6px;justify-content:flex-end}'
+  ].join('\n');
+  document.head.appendChild(s);
+})();
+/* construit le catalogue dans un menu déroulant ; o = {agir(k), dispo(k), autres:[[k,ic,nom,aide]]} */
+function construire55(pop,o){
+  pop.classList.add('cat55-pop');
+  var r=document.createElement('div'); r.className='cat55';
+  r.innerHTML='<div class="cat55-tete"><input type="search" class="cat55-q" placeholder="Chercher : barrière, tente, flèche, zone…" aria-label="Chercher un élément à ajouter">'+
+    '<span class="cat55-aide">Entrée : le premier · Échap : fermer</span></div><div class="cat55-rec"></div><div class="cat55-corps"></div>';
+  pop.insertBefore(r,pop.firstChild);
+  var q=r.querySelector('.cat55-q'), rec=r.querySelector('.cat55-rec'), corps=r.querySelector('.cat55-corps');
+  function familles(){
+    var F=CAT55.map(function(f){ return {t:f.t, l:f.l.filter(function(e){ return !o.dispo || o.dispo(e[0]); })}; });
+    if(o.autres && o.autres().length) F.push({t:'Autres', l:o.autres()});
+    return F.filter(function(f){ return f.l.length; });
+  }
+  function bouton(e,classe){
+    var b=document.createElement('button'); b.type='button'; b.className=classe; b.dataset.k=e[0];
+    b.title=e[3] ? e[2]+' : '+e[3] : e[2];
+    b.innerHTML='<span class="ic"></span><span class="nm"></span>';
+    b.querySelector('.ic').textContent=e[1]; b.querySelector('.nm').textContent=e[2];
+    return b;
+  }
+  function dessiner(){
+    var F=familles(), f=norm55(q.value).trim().split(/\s+/).filter(Boolean), n=0;
+    corps.innerHTML='';
+    F.forEach(function(fa){
+      var L=fa.l.filter(function(e){ var t=norm55(e[2]+' '+(e[3]||'')+' '+(e[4]||'')+' '+fa.t); return f.every(function(m){ return t.indexOf(m)>=0; }); });
+      if(!L.length) return;
+      var s=document.createElement('div'); s.className='cat55-sec';
+      var h=document.createElement('h4'); h.textContent=fa.t; s.appendChild(h);
+      L.forEach(function(e){ var b=bouton(e,'cat55-i'); if(!n) b.classList.add('premier'); s.appendChild(b); n++; });
+      corps.appendChild(s);
+    });
+    if(!n){ var v=document.createElement('div'); v.className='cat55-vide'; v.textContent='Rien ne correspond à « '+q.value+' ».'; corps.appendChild(v); }
+    var p=corps.querySelector('.cat55-i.premier'); corps.querySelectorAll('.cat55-i.sel').forEach(function(x){ x.classList.remove('sel'); });
+    if(p && f.length) p.classList.add('sel');
+    rec.innerHTML='';
+    var R=lireRecents55().map(function(k){ return element55(k) || (o.autres ? o.autres().filter(function(e){ return e[0]===k; })[0] : null); })
+      .filter(function(e){ return e && (!o.dispo || o.dispo(e[0])); }).slice(0,6);
+    rec.hidden=!R.length || !!f.length;
+    if(R.length){ var t=document.createElement('span'); t.textContent='Récents'; rec.appendChild(t); R.forEach(function(e){ rec.appendChild(bouton(e,'cat55-r')); }); }
+    marquer();
+  }
+  function marquer(){
+    var k=o.actif ? o.actif() : null;
+    r.querySelectorAll('[data-k]').forEach(function(b){ b.classList.toggle('on',!!k && b.dataset.k===k); });
+  }
+  r.addEventListener('click',function(ev){
+    var b=ev.target.closest ? ev.target.closest('[data-k]') : null;
+    if(!b) return;
+    noterRecent55(b.dataset.k);
+    try{ o.agir(b.dataset.k); }catch(er){ console.error('Ajouter',b.dataset.k,er); }
+  });
+  q.addEventListener('input',dessiner);
+  q.addEventListener('keydown',function(ev){
+    if(ev.key==='Enter'){ ev.preventDefault(); var b=corps.querySelector('.cat55-i.sel') || corps.querySelector('.cat55-i'); if(b) b.click(); }
+    else if(ev.key==='Escape' && q.value){ ev.preventDefault(); ev.stopPropagation(); q.value=''; dessiner(); }
+  });
+  dessiner();
+  return {
+    racine:r,
+    /* à chaque ouverture : recherche vide, récents à jour, menu tenu dans l'écran */
+    ouvrir:function(){
+      q.value=''; dessiner();
+      pop.style.right='0px'; pop.style.left='';
+      var rc=pop.getBoundingClientRect();
+      if(rc.left<8) pop.style.right=(-(8-rc.left))+'px';
+      if(window.matchMedia && matchMedia('(pointer:fine)').matches) setTimeout(function(){ try{ q.focus({preventScroll:true}); }catch(e){} },0);
+    },
+    marquer:marquer, redessiner:dessiner
+  };
+}
+window.CATALOGUE55={liste:CAT55, element:element55, construire:construire55, noterRecent:noterRecent55};
+
+if(window.CONSULTATION) return;
+
+/* ================= API commune (lue aussi par la 3D) ================= */
+CARTE.ajouterPoi=function(la,lo,nom,d,cat){
+  var p={la:+la, lo:+lo, t:String(nom||'Nouveau point'), d:String(d||''), cat:(cat==='sur'||cat==='hors')?cat:''};
+  POIS.push(p); poisModifies();
+  return p;
+};
+/* les zones de jalonnement passent aussi par l'éditeur de zones de la 3D */
+var TYPE_ZJ55={id:'jalonnement', nom:'Zone de jalonnement', couleur:'#38BDF8'};
+function nouvelleZJ55(P){
+  var z={nom:zjNomLibre(), couleur:zjCouleurLibre(), pts:P, chef:'', tel:'', notes:'', mat:[]};
+  ZJ.push(z);
+  if(!ZJ_VIS) zjVisible(true);
+  dessinerZJ(); zjModifiee(); majEquip();
+  return z;
+}
+if(CARTE.zones){
+  CARTE.zones=(function(o){ return function(){ return o().concat(ZJ); }; })(CARTE.zones);
+  CARTE.typeZone=(function(o){ return function(z){ return (z && ZJ.indexOf(z)>=0) ? 'jalonnement' : o(z); }; })(CARTE.typeZone);
+  CARTE.typesZone=(function(o){ return function(){ var L=o(), i=L.length; for(var j=0;j<L.length;j++) if(L[j].id==='autre') i=j; L.splice(i,0,TYPE_ZJ55); return L; }; })(CARTE.typesZone);
+  CARTE.ajouterZone=(function(o){ return function(t,pts){
+    if(t!=='jalonnement') return o(t,pts);
+    var P=(pts||[]).map(function(p){ return [+(+p[0]).toFixed(6), +(+p[1]).toFixed(6)]; });
+    return P.length<3 ? null : nouvelleZJ55(P);
+  }; })(CARTE.ajouterZone);
+  CARTE.changerTypeZone=(function(o){ return function(z,t){
+    if(!z) return null;
+    var estZJ=ZJ.indexOf(z)>=0, P=(z.pts||[]).map(function(p){ return [+p[0],+p[1]]; });
+    if(t==='jalonnement'){
+      if(estZJ) return z;
+      if(z.zsv){ var j=ZSVO.indexOf(z); if(j>=0){ ZSV.splice(j,1); ZSVO.splice(j,1); } }
+      else { var i=ZAM.indexOf(z); if(i>=0) ZAM.splice(i,1); }
+      if(SELZ===z) SELZ=null;
+      return nouvelleZJ55(P);
+    }
+    if(estZJ){
+      ZJ.splice(ZJ.indexOf(z),1);
+      if(SELZ===z) SELZ=null;
+      return CARTE.ajouterZone(t,P) || z;
+    }
+    return o(z,t);
+  }; })(CARTE.changerTypeZone);
+}
+
+/* ================= pose sur la carte ================= */
+var P55=null;            /* {k, t (type de matériel), a (début de rangée), pts (rubalise), bas} */
+var gP55=el('g',{'class':'pose55','pointer-events':'none'});
+dyn.appendChild(gP55);
+var bandeau55=document.createElement('div'); bandeau55.id='pose55'; bandeau55.hidden=true;
+document.getElementById('mapwrap').appendChild(bandeau55);
+bandeau55.addEventListener('click',function(ev){
+  var b=ev.target.closest ? ev.target.closest('button') : null;
+  if(!b) return;
+  if(b.dataset.a==='fin') terminerRub55();
+  else arreter55();
+});
+var TRAVERS55={arche:1, arche_depart:1, tapis_chrono:1};
+var MILITAIRES55={char:1, camion:1, utilitaire:1};
+/* direction du tracé le plus proche (degrés, 0 = est, sens horaire) et distance */
+function axeTrace55(la,lo){
+  var T=traceDense(), bi=-1, bd=Infinity;
+  for(var i=1;i<T.length;i++){ var d=metresEntre([la,lo],[T[i].la,T[i].lo]); if(d<bd){ bd=d; bi=i; } }
+  if(bi<0) return null;
+  var a=T[bi-1], b=T[bi], dx=(b.lo-a.lo)*EQ_MLON, dz=-(b.la-a.la)*EQ_MLAT;
+  return {ang:Math.atan2(dz,dx)*180/Math.PI, d:bd};
+}
+function norm360(a){ return ((Math.round(a)%360)+360)%360; }
+function nomType55(t){ var T=VEH_TYPES[t]; return T ? T.nom : t; }
+function majBandeau55(){
+  if(!P55){ bandeau55.hidden=true; return; }
+  var e=CATALOGUE55.element(P55.k) || ['', '➕', nomType55(P55.t)], h;
+  if(P55.k==='bar') h=P55.a ? 'Clique à la <b>fin</b> de la rangée' : 'Clique au <b>début</b> de la rangée';
+  else if(P55.k==='rub') h=P55.pts.length ? P55.pts.length+' point'+(P55.pts.length>1?'s':'')+' · double-clic ou Entrée pour finir · clic droit : retirer le dernier' : 'Clique le premier point';
+  else h='Clique sur la carte · Maj+clic pour en poser plusieurs';
+  bandeau55.innerHTML='<span>'+e[1]+' <b></b></span><small>'+h+'</small>'+
+    (P55.k==='rub' && P55.pts.length>=2 ? '<button data-a="fin">Terminer</button>' : '')+'<button data-a="stop" title="Échap">✕ Arrêter</button>';
+  bandeau55.querySelector('b').textContent=e[2];
+  bandeau55.hidden=false;
+}
+function classePose55(){
+  var autre=poseJalon || !!POSE_CARTE || (typeof POSE_ZJ!=='undefined' && POSE_ZJ);
+  document.body.classList.toggle('pose-jalon',!!P55 || autre);
+  var m=document.querySelector('.bar .menu[data-m="ajout"]');
+  if(m) m.classList.toggle('actif',!!P55 || autre);
+  if(MENU55) MENU55.marquer();
+}
+function lancer55(k){
+  poseJalon=false; majPose();
+  POSE_CARTE=null; if(typeof POSE_ZJ!=='undefined') POSE_ZJ=false;
+  if(typeof ZAM_POSE!=='undefined') ZAM_POSE=false;
+  if(typeof SELC!=='undefined' && SELC) selectionnerC(null);
+  P55={k:k, t:k.indexOf('v:')===0 ? k.slice(2) : null, a:null, pts:[], bas:null};
+  majPoseCarte();
+  dessinerP55(null); majBandeau55();
+}
+function arreter55(){
+  if(!P55) return;
+  if(P55.k==='rub' && P55.pts.length>=2) dire('Ligne de rubalise non terminée abandonnée.','');
+  P55=null; gP55.innerHTML=''; majBandeau55(); classePose55();
+}
+majPoseCarte=(function(orig){ return function(){
+  if(P55 && (poseJalon || POSE_CARTE || (typeof POSE_ZJ!=='undefined' && POSE_ZJ))){ P55=null; gP55.innerHTML=''; majBandeau55(); }
+  orig(); classePose55();
+}; })(majPoseCarte);
+
+/* rangée de barrières : même calcul que la 3D (2,02 m bout à bout) */
+function file55(a,b){
+  var dx=(b[1]-a[1])*EQ_MLON, dz=-(b[0]-a[0])*EQ_MLAT, L=Math.hypot(dx,dz), out=[];
+  if(L<1.0){
+    var ax=axeTrace55(a[0],a[1]);
+    out.push({la:a[0], lo:a[1], ang:norm360(ax && ax.d<40 ? ax.ang+90 : 0)});
+    return out;
+  }
+  var n=Math.max(1,Math.ceil(L/2.02)), an=norm360(Math.atan2(dz,dx)*180/Math.PI);
+  for(var i=0;i<n;i++){ var f=(i+0.5)/n; out.push({la:a[0]+(b[0]-a[0])*f, lo:a[1]+(b[1]-a[1])*f, ang:an}); }
+  return out.slice(0,150);
+}
+function longueur55(P){ var L=0; for(var i=1;i<P.length;i++) L+=metresEntre(P[i-1],P[i]); return L; }
+function dessinerP55(curseur){
+  if(!gP55.isConnected) dyn.appendChild(gP55);
+  gP55.innerHTML='';
+  if(!P55) return;
+  var ligne={fill:'none',stroke:'#F2B33D','stroke-width':2,'stroke-dasharray':'6 4','vector-effect':'non-scaling-stroke','stroke-linecap':'round','stroke-linejoin':'round'};
+  if(P55.k==='bar' && P55.a){
+    var fin=curseur || P55.a;
+    file55(P55.a,fin).forEach(function(b){
+      gP55.appendChild(el('path',{d:dBarriere(b),fill:'none',stroke:'#F2B33D','stroke-opacity':0.75,'stroke-width':6,'vector-effect':'non-scaling-stroke','stroke-linecap':'butt'}));
+    });
+    gP55.appendChild(el('path',Object.assign({d:'M'+X(P55.a[1]).toFixed(2)+' '+Y(P55.a[0]).toFixed(2)+'L'+X(fin[1]).toFixed(2)+' '+Y(fin[0]).toFixed(2)},ligne,{'stroke-width':1.2})));
+  } else if(P55.k==='rub' && (P55.pts.length || curseur)){
+    var P=P55.pts.slice(); if(curseur) P.push(curseur);
+    gP55.appendChild(el('path',Object.assign({d:P.map(function(p,i){ return (i?'L':'M')+X(p[1]).toFixed(2)+' '+Y(p[0]).toFixed(2); }).join('')},ligne,{stroke:'#ff4136','stroke-width':3})));
+  }
+}
+function poserBar55(p){
+  if(!P55.a){ P55.a=p; dessinerP55(p); majBandeau55(); return; }
+  var f=file55(P55.a,p);
+  P55.a=null;
+  CARTE.ajouterBarrieres(f); memoriserEquip();
+  dessinerP55(null); majBandeau55();
+  dire(f.length+' barrière'+(f.length>1?'s posées':' posée')+'. Clique le début de la rangée suivante, ou Échap pour arrêter.','ok');
+}
+function poserRub55(p){
+  var d=P55.pts[P55.pts.length-1];
+  if(d && metresEntre(d,p)<0.4) return;
+  P55.pts.push(p); dessinerP55(null); majBandeau55();
+}
+function terminerRub55(){
+  if(!P55 || P55.k!=='rub') return;
+  if(P55.pts.length<2){ dire('Il faut au moins deux points pour tendre une rubalise.',''); return; }
+  var P=P55.pts.slice(), L=Math.round(longueur55(P));
+  P55.pts=[];
+  CARTE.ajouterRubalise(P); memoriserEquip();
+  dessinerP55(null); majBandeau55();
+  dire('Rubalise de '+L+' m posée. Clique le premier point de la suivante, ou Échap pour arrêter.','ok');
+}
+function poserVeh55(p,garder){
+  var t=P55.t, ax=axeTrace55(p[0],p[1]), ang=0;
+  /* arches et tapis en travers du tracé, le reste dans son axe quand il est proche */
+  if(ax && TRAVERS55[t] && ax.d<60) ang=ax.ang+90;
+  else if(ax && ax.d<40) ang=ax.ang;
+  var v=CARTE.ajouterVehicule(t,p[0],p[1],norm360(ang));
+  memoriserEquip();
+  if(!garder){ P55=null; gP55.innerHTML=''; majBandeau55(); classePose55(); selectionnerC({type:'v', o:v}); }
+  dire(nomType55(t)+' posé'+(garder ? ' (Maj+clic pour un autre).' : '. Glisse-le pour l’ajuster, R pour le tourner de 15°, clic droit pour le retirer.'),'ok');
+}
+function pointCarte55(ev){ var w=toWorld(ev); return [versLat(w.y), versLon(w.x)]; }
+function surCarte55(ev){ return !!(ev.target && ev.target.closest && ev.target.closest('#map')); }
+document.addEventListener('pointerdown',function(ev){
+  if(!P55 || !surCarte55(ev)) return;
+  if(ev.button===2){
+    ev.preventDefault(); ev.stopImmediatePropagation();
+    if(P55.k==='rub' && P55.pts.length){ P55.pts.pop(); dessinerP55(null); majBandeau55(); }
+    else if(P55.k==='bar' && P55.a){ P55.a=null; dessinerP55(null); majBandeau55(); }
+    else arreter55();
+    return;
+  }
+  if(ev.button!==0) return;
+  P55.bas={x:ev.clientX, y:ev.clientY};
+  /* un clic sur du matériel ou une zone pose quand même, sans saisir l'objet */
+  var t=ev.target;
+  if(t && (t.__eq || t.__zj || t.__poi || (t.closest && t.closest('#dyn') && t.closest('#dyn')!==gP55))){ ev.preventDefault(); ev.stopImmediatePropagation(); }
+},true);
+document.addEventListener('click',function(ev){
+  if(!P55 || !P55.bas || !surCarte55(ev)) return;
+  var b=P55.bas; P55.bas=null;
+  ev.preventDefault(); ev.stopImmediatePropagation();
+  if(Math.hypot(ev.clientX-b.x,ev.clientY-b.y)>5) return;
+  var p=pointCarte55(ev);
+  if(P55.k==='bar') poserBar55(p);
+  else if(P55.k==='rub') poserRub55(p);
+  else if(P55.t) poserVeh55(p,ev.shiftKey);
+},true);
+document.addEventListener('dblclick',function(ev){
+  if(!P55 || !surCarte55(ev)) return;
+  ev.preventDefault(); ev.stopImmediatePropagation();
+  if(P55.k==='rub') terminerRub55();
+},true);
+document.addEventListener('contextmenu',function(ev){ if(P55 && surCarte55(ev)){ ev.preventDefault(); ev.stopImmediatePropagation(); } },true);
+svg.addEventListener('pointermove',function(ev){
+  if(!P55 || (P55.k!=='bar' && P55.k!=='rub')) return;
+  if(P55.k==='bar' && !P55.a) return;
+  if(P55.k==='rub' && !P55.pts.length) return;
+  dessinerP55(pointCarte55(ev));
+});
+document.addEventListener('keydown',function(ev){
+  if(!P55 || document.body.classList.contains('en-3d')) return;
+  var t=ev.target;
+  if(t && (t.tagName==='INPUT' || t.tagName==='TEXTAREA' || t.tagName==='SELECT')) return;
+  if(ev.key==='Escape'){
+    ev.preventDefault(); ev.stopImmediatePropagation();
+    if(P55.k==='bar' && P55.a){ P55.a=null; dessinerP55(null); majBandeau55(); dire('Début de rangée annulé.',''); }
+    else if(P55.k==='rub' && P55.pts.length){ P55.pts=[]; dessinerP55(null); majBandeau55(); dire('Ligne en cours annulée.',''); }
+    else { arreter55(); dire('Pose arrêtée.',''); }
+  } else if(ev.key==='Enter' && P55.k==='rub'){ ev.preventDefault(); ev.stopImmediatePropagation(); terminerRub55(); }
+  else if(ev.key==='Backspace' && P55.k==='rub' && P55.pts.length){ ev.preventDefault(); ev.stopImmediatePropagation(); P55.pts.pop(); dessinerP55(null); majBandeau55(); }
+},true);
+/* entrer dans la 3D arrête la pose en cours sur la carte */
+document.addEventListener('click',function(ev){ if(P55 && ev.target && ev.target.closest && ev.target.closest('#b-3d')) arreter55(); },true);
+
+/* l'encart d'un objet sélectionné ne renvoie plus vers la 3D pour poser */
+majOutilsEq=(function(orig){ return function(){
+  orig();
+  if(!SELC || SELC.type!=='v' || !outilsEq || outilsEq.hidden) return;
+  var t=SELC.o.t, e=CATALOGUE55.element('v:'+t), h=outilsEq.innerHTML, n=h;
+  n=n.replace('Glisse pour déplacer. Les véhicules se posent depuis la vue 3D (bouton Véhicules).','Glisse pour déplacer, R pour tourner de 15°. Ajouter › '+(e?e[2]:'…')+' pour en poser un autre.');
+  if(e && !MILITAIRES55[t]) n=n.replace('<b>🪖 ','<b>'+e[1]+' ');
+  if(n!==h) outilsEq.innerHTML=n;
+}; })(majOutilsEq);
+
+/* ================= menu Ajouter de la carte ================= */
+var MENU55=null, ORIG55={};
+/* les boutons d'origine gardent leur logique propre (pose au clic, fils du chrono, numéro de pancarte…) */
+var TEXTES55=[['v:policier',/Policier/],['poi',/Point de la ville/],['zj',/Zone de jalonnement/],['zam',/Zone d’aménagement/],['zsv',/Zone fermée/],
+  ['v:pancarte',/Pancarte/],['v:tapis_chrono',/Tapis de détection/],['v:boitier_chrono',/Boîtier d’acquisition/]];
+var JAMAIS55=/Flèche|Panneau d’information|Food truck|Table récupération|Panneau SAS/;
+function rangerAjout55(){
+  var m=document.querySelector('.bar .menu[data-m="ajout"]'), pop=m && m.querySelector('.menu-pop');
+  if(!pop) return;
+  var cache=pop.querySelector('.cat55-orig');
+  if(!cache){ cache=document.createElement('div'); cache.className='cat55-orig'; pop.appendChild(cache); }
+  var neufs=false;
+  Array.prototype.slice.call(pop.children).forEach(function(c){
+    if(c===cache || (MENU55 && c===MENU55.racine)) return;
+    cache.appendChild(c); neufs=true;
+  });
+  if(!neufs && MENU55) return;
+  ORIG55={jalon:document.getElementById('b-jalon'), jalon_auto:document.getElementById('b-jalon-auto'), live:document.getElementById('b-mode-live')};
+  var autres=[];
+  Array.prototype.slice.call(cache.querySelectorAll('button')).forEach(function(b){
+    if(b.id==='b-jalon' || b.id==='b-jalon-auto' || b.id==='b-mode-live') return;
+    var tx=b.textContent, k=null;
+    TEXTES55.forEach(function(e){ if(!k && e[1].test(tx)) k=e[0]; });
+    if(k){ if(!ORIG55[k]) ORIG55[k]=b; return; }
+    if(JAMAIS55.test(tx)) return;
+    var id='autre:'+autres.length, ic=(tx.match(/^\S+/)||['➕'])[0];
+    ORIG55[id]=b;
+    autres.push([id, /[A-Za-zÀ-ÿ]/.test(ic) ? '➕' : ic, tx.replace(/^\S+\s+/,'').trim() || tx, b.title||'']);
+  });
+  if(!MENU55){
+    MENU55=CATALOGUE55.construire(pop,{
+      agir:agirCarte55,
+      dispo:function(k){ return k.indexOf('v:')!==0 || !!VEH_TYPES[k.slice(2)]; },
+      autres:function(){ return MENU55 ? MENU55.__autres : []; },
+      actif:function(){ return P55 ? P55.k : (poseJalon ? 'jalon' : null); }
+    });
+    var mb=m.querySelector('.menu-b');
+    mb.textContent='➕ Ajouter'; mb.title='Ajouter : jalonneurs, barrières, matériel, zones… (tout ce qui se pose aussi en 3D)';
+    mb.addEventListener('click',function(){ setTimeout(function(){ if(!pop.hidden){ rangerAjout55(); MENU55.ouvrir(); } },0); });
+  }
+  MENU55.__autres=autres;
+  pop.insertBefore(MENU55.racine,pop.firstChild);
+  MENU55.redessiner();
+}
+function agirCarte55(k){
+  arreter55();
+  if(k==='bar' || k==='rub'){ lancer55(k); dire(k==='bar' ? 'Rangée de barrières : clique le début puis la fin. Tu peux faire glisser la carte entre les deux.' : 'Rubalise : clique chaque point, double-clic ou Entrée pour finir.',''); return; }
+  var b=ORIG55[k];
+  if(b){ b.click(); return; }
+  if(k.indexOf('v:')===0 && VEH_TYPES[k.slice(2)]){ lancer55(k); dire('Clique sur la carte pour poser : '+nomType55(k.slice(2)).toLowerCase()+'. Échap pour annuler.',''); return; }
+  dire('Cet élément ne se pose pas ici.','');
+}
+
+/* ================= menu Fichier rangé ================= */
+function rangerFichier55(){
+  var pop=document.querySelector('.bar .menu[data-m="fichier"] .menu-pop');
+  if(!pop) return;
+  function $b(id){ return document.getElementById(id); }
+  var plan=Array.prototype.slice.call(pop.querySelectorAll('button')).filter(function(b){ return /Plan d’implantation/.test(b.textContent); })[0];
+  var G=[['Travail',[$b('b-ouvrir'),$b('b-exporter'),$b('b-importer')]],
+    ['Parcours',[$b('b-gpx'),$b('b-dl'),$b('b-gmaps'),$b('b-image')]],
+    ['Documents',[plan,$b('b-fj'),$b('b-zj-word'),$b('b-rues')]]];
+  var pris=[];
+  G.forEach(function(g){ g[1]=g[1].filter(function(b){ return b && b.parentNode===pop; }); pris=pris.concat(g[1]); });
+  var reste=Array.prototype.slice.call(pop.children).filter(function(c){ return pris.indexOf(c)<0 && !c.classList.contains('menu-sep') && !c.classList.contains('menu-titre'); });
+  Array.prototype.slice.call(pop.querySelectorAll(':scope > .menu-sep, :scope > .menu-titre')).forEach(function(c){ c.remove(); });
+  if(reste.length) G.push(['Autres',reste]);
+  G.forEach(function(g,i){
+    if(!g[1].length) return;
+    if(i){ var s=document.createElement('div'); s.className='menu-sep'; pop.appendChild(s); }
+    var t=document.createElement('div'); t.className='menu-titre'; t.textContent=g[0]; pop.appendChild(t);
+    g[1].forEach(function(b){ pop.appendChild(b); });
+  });
+}
+setTimeout(function(){
+  try{ rangerAjout55(); }catch(e){ console.warn('catalogue55 :',e); }
+  try{ rangerFichier55(); }catch(e){ console.warn('fichier55 :',e); }
+  var mf=document.querySelector('.bar .menu[data-m="fichier"] .menu-b');
+  if(mf) mf.addEventListener('click',function(){ setTimeout(function(){ try{ rangerFichier55(); }catch(e){} },0); });
+},400);
+})();
+/* </catalogue55> */
 /* <tracer> ---------------------------------------------------------
    Tracé dessiné au clic. Un projet neuf n'a aucun tracé : premier clic
    sur la carte = le départ, chaque clic suivant ajoute un point (le
@@ -219078,7 +219580,7 @@ majTracer();
    Chaque entrée : [nom attendu par le programme, fichier, octets, différé, absent sur iPhone].
    Les « différés » (piétons, coureurs d'ambiance, chien) arrivent après
    l'ouverture : la ville s'affiche sans les attendre. */
-window.VERSION_3D='2026-12-10b';
+window.VERSION_3D='2026-12-10c';
 window.CHARGEMENT_3D={scripts:["three.min.js","chargeurs.js","post.js","rgbe.js","ez-tree.js","musique.js","code3d.js"],
 actifs:[["chien_berger.glb","chien_berger.glb",914220,1,0],["spitz_nain.glb","spitz_nain.glb",1753480,1,0],["ciel_jour.hdr","ciel_jour.hdr",5451493,0,1],["mil_char.glb","mil_char.glb",912836,0,0],["mil_camion.glb","mil_camion.glb",685984,0,0],["mil_utilitaire.glb","mil_utilitaire.glb",556944,0,0],["mil_m4.glb","mil_m4.glb",744132,0,0],["Male_Adult_06.fbx","Male_Adult_06.fbx",548576,0,0],["m011_body_color.jpg","m011_body_color.webp",95170,0,0],["m011_body_normal.jpg","m011_body_normal.webp",116142,0,0],["m011_head_color.jpg","m011_head_color.webp",84912,0,0],["m011_head_normal.jpg","m011_head_normal.jpg",148468,0,0],["m011_opacity_color.png","m011_opacity_color.png",1435954,0,0],["Male_Adult_09.fbx","Male_Adult_09.fbx",522176,0,0],["m017_body_color.jpg","m017_body_color.webp",100696,0,0],["m017_body_normal.jpg","m017_body_normal.webp",106686,0,0],["m017_head_color.jpg","m017_head_color.webp",78522,0,0],["m017_head_normal.jpg","m017_head_normal.webp",94542,0,0],["m017_opacity_color.png","m017_opacity_color.png",999748,0,0],["Female_Adult_08.fbx","Female_Adult_08.fbx",594640,0,0],["f008_body_color.jpg","f008_body_color.webp",106168,0,0],["f008_body_normal.jpg","f008_body_normal.jpg",155734,0,0],["f008_head_color.jpg","f008_head_color.webp",84580,0,0],["f008_head_normal.jpg","f008_head_normal.jpg",146387,0,0],["f008_opacity_color.png","f008_opacity_color.png",1097156,0,0],["Female_Adult_01.fbx","Female_Adult_01.fbx",609152,0,0],["f001_body_color.jpg","f001_body_color.webp",113682,0,0],["f001_body_normal.jpg","f001_body_normal.webp",124174,0,0],["f001_head_color.jpg","f001_head_color.webp",96620,0,0],["f001_head_normal.jpg","f001_head_normal.jpg",127208,0,0],["f001_opacity_color.png","f001_opacity_color.png",884051,0,0],["Military_Male_02.fbx","Military_Male_02.fbx",573440,0,0],["sm024_body_color_bme.jpg","sm024_body_color_bme.webp",288392,0,0],["sm024_head_color_bme.jpg","sm024_head_color_bme.webp",197790,0,0],["sm024_body_normal.jpg","sm024_body_normal.webp",217124,0,0],["sm024_head_normal.jpg","sm024_head_normal.jpg",256841,0,0],["m_idle_neutral_01.fbx","m_idle_neutral_01.fbx",2418544,0,0],["m_walk_neutral_01.fbx","m_walk_neutral_01.fbx",994336,0,0],["m_run_neutral_01.fbx","m_run_neutral_01.fbx",868752,0,0],["Male_Adult_01.fbx","Male_Adult_01.fbx",521472,1,0],["m002_body_color.jpg","m002_body_color.webp",110610,1,0],["m002_body_normal.jpg","m002_body_normal.webp",80448,1,0],["m002_head_color.jpg","m002_head_color.webp",78380,1,0],["m002_head_normal.jpg","m002_head_normal.webp",67116,1,0],["m002_opacity_color.png","m002_opacity_color.png",1301557,1,0],["Male_Adult_08.fbx","Male_Adult_08.fbx",508784,1,0],["m014_body_color.jpg","m014_body_color.webp",59336,1,0],["m014_body_normal.jpg","m014_body_normal.webp",119192,1,0],["m014_head_color.jpg","m014_head_color.webp",90222,1,0],["m014_head_normal.jpg","m014_head_normal.jpg",100268,1,0],["m014_opacity_color.png","m014_opacity_color.png",1303160,1,0],["f_walk_neutral_01.fbx","f_walk_neutral_01.fbx",993792,1,0],["Female_Adult_05.fbx","Female_Adult_05.fbx",594160,1,0],["f005_body_color.jpg","f005_body_color.webp",204066,1,0],["f005_body_normal.jpg","f005_body_normal.webp",133076,1,0],["f005_head_color.jpg","f005_head_color.webp",69784,1,0],["f005_head_normal.jpg","f005_head_normal.webp",70300,1,0],["f005_opacity_color.png","f005_opacity_color.png",1441846,1,0],["Female_Adult_07.fbx","Female_Adult_07.fbx",591744,1,0],["f007_body_color.jpg","f007_body_color.webp",87096,1,0],["f007_body_normal.jpg","f007_body_normal.jpg",190423,1,0],["f007_head_color.jpg","f007_head_color.webp",84544,1,0],["f007_head_normal.jpg","f007_head_normal.webp",101544,1,0],["f007_opacity_color.png","f007_opacity_color.png",1148626,1,0],["f_idle_neutral_01.fbx","f_idle_neutral_01.fbx",2959360,1,0],["Police_Male_01.fbx","Police_Male_01.fbx",602400,0,0],["m220_body_color.jpg","m220_body_color.webp",44322,0,0],["m220_body_normal.jpg","m220_body_normal.webp",118024,0,0],["m220_head_color.jpg","m220_head_color.webp",79076,0,0],["m220_head_normal.jpg","m220_head_normal.webp",232760,0,0],["m220_equipment_color.jpg","m220_equipment_color.webp",22068,0,0],["m220_equipment_normal.jpg","m220_equipment_normal.webp",52514,0,0],["Military_Male_01.fbx","Military_Male_01.fbx",908640,1,0],["sm002_body_color_bme.jpg","sm002_body_color_bme.webp",324422,1,0],["sm002_body_normal.jpg","sm002_body_normal.webp",167848,1,0],["sm002_equipment_color_bme.jpg","sm002_equipment_color_bme.webp",79026,1,0],["sm002_equipment_normal.jpg","sm002_equipment_normal.webp",35670,1,0],["sm002_helmet_color_bme.jpg","sm002_helmet_color_bme.webp",167770,1,0],["sm002_helmet_normal.jpg","sm002_helmet_normal.webp",193244,1,0],["sm002_head_color.jpg","sm002_head_color.webp",86618,1,0],["sm002_head_normal.jpg","sm002_head_normal.webp",195020,1,0],["sm002_combat_knife_color.jpg","sm002_combat_knife_color.webp",29400,1,0],["Sports_Male_02.fbx","Sports_Male_02.fbx",538656,1,1],["m301_body_color.jpg","m301_body_color.webp",97546,1,1],["m301_body_normal.jpg","m301_body_normal.webp",48852,1,1],["m301_head_color.jpg","m301_head_color.webp",84524,1,1],["m301_head_normal.jpg","m301_head_normal.webp",36108,1,1],["Sports_Male_04.fbx","Sports_Male_04.fbx",536704,1,1],["m026_body_color.jpg","m026_body_color.webp",74934,1,1],["m026_body_normal.jpg","m026_body_normal.webp",37554,1,1],["m026_head_color.jpg","m026_head_color.webp",92358,1,1],["m026_head_normal.jpg","m026_head_normal.webp",52522,1,1],["Sports_Female_02.fbx","Sports_Female_02.fbx",600576,1,1],["f013_body_color.jpg","f013_body_color.webp",62666,1,1],["f013_body_normal.jpg","f013_body_normal.webp",44672,1,1],["f013_head_color.jpg","f013_head_color.webp",60958,1,1],["f013_head_normal.jpg","f013_head_normal.webp",30414,1,1],["f013_opacity_color.png","f013_opacity_color.png",308056,1,1],["Male_Adult_02.fbx","Male_Adult_02.fbx",539920,1,0],["m003_body_color.jpg","m003_body_color.webp",78930,1,0],["m003_body_normal.jpg","m003_body_normal.webp",44480,1,0],["m003_head_color.jpg","m003_head_color.webp",69996,1,0],["m003_head_normal.jpg","m003_head_normal.webp",33346,1,0],["m003_opacity_color.png","m003_opacity_color.png",284483,1,0],["Male_Adult_04.fbx","Male_Adult_04.fbx",571296,1,0],["m006_body_color.jpg","m006_body_color.webp",94410,1,0],["m006_body_normal.jpg","m006_body_normal.webp",67946,1,0],["m006_head_color.jpg","m006_head_color.webp",96182,1,0],["m006_head_normal.jpg","m006_head_normal.webp",24994,1,0],["m006_opacity_color.png","m006_opacity_color.png",335027,1,0],["Male_Adult_11.fbx","Male_Adult_11.fbx",487744,1,0],["m001_body_color.jpg","m001_body_color.webp",101406,1,0],["m001_body_normal.jpg","m001_body_normal.webp",46796,1,0],["m001_head_color.jpg","m001_head_color.webp",83756,1,0],["m001_head_normal.jpg","m001_head_normal.webp",22642,1,0],["Female_Adult_02.fbx","Female_Adult_02.fbx",580800,1,0],["f002_body_color.jpg","f002_body_color.webp",152526,1,0],["f002_body_normal.jpg","f002_body_normal.webp",57652,1,0],["f002_head_color.jpg","f002_head_color.webp",112142,1,0],["f002_head_normal.jpg","f002_head_normal.webp",39264,1,0],["f002_opacity_color.png","f002_opacity_color.png",297231,1,0],["Female_Adult_04.fbx","Female_Adult_04.fbx",635552,1,0],["f004_body_color.jpg","f004_body_color.webp",83810,1,0],["f004_body_normal.jpg","f004_body_normal.webp",50990,1,0],["f004_head_color.jpg","f004_head_color.webp",122492,1,0],["f004_head_normal.jpg","f004_head_normal.webp",30710,1,0],["f004_opacity_color.png","f004_opacity_color.png",284165,1,0],["Female_Adult_10.fbx","Female_Adult_10.fbx",509024,1,0],["f201_body_color.jpg","f201_body_color.webp",37122,1,0],["f201_body_normal.jpg","f201_body_normal.webp",36384,1,0],["f201_head_color.jpg","f201_head_color.webp",22908,1,0],["f201_head_normal.jpg","f201_head_normal.webp",10268,1,0],["f201_opacity_color.png","f201_opacity_color.png",119531,1,0],["ph_plastered_wall_02_diff.jpg","ph_plastered_wall_02_diff.webp",22506,0,0],["ph_plastered_wall_02_nor_gl.jpg","ph_plastered_wall_02_nor_gl.jpg",305654,0,0],["ph_plastered_wall_02_rough.jpg","ph_plastered_wall_02_rough.webp",1014,0,0],["ph_white_sandstone_blocks_02_diff.jpg","ph_white_sandstone_blocks_02_diff.jpg",264533,0,0],["ph_white_sandstone_blocks_02_nor_gl.jpg","ph_white_sandstone_blocks_02_nor_gl.webp",193472,0,0],["ph_white_sandstone_blocks_02_rough.jpg","ph_white_sandstone_blocks_02_rough.jpg",36017,0,0],["ph_clay_roof_tiles_02_diff.jpg","ph_clay_roof_tiles_02_diff.webp",184824,0,0],["ph_clay_roof_tiles_02_nor_gl.jpg","ph_clay_roof_tiles_02_nor_gl.webp",289250,0,0],["ph_clay_roof_tiles_02_rough.jpg","ph_clay_roof_tiles_02_rough.webp",9428,0,0],["ph_asphalt_04_diff.jpg","ph_asphalt_04_diff.jpg",274484,0,0],["ph_asphalt_04_nor_gl.jpg","ph_asphalt_04_nor_gl.jpg",330912,0,0],["ph_asphalt_04_rough.jpg","ph_asphalt_04_rough.webp",3604,0,0],["ph_square_concrete_pavers_diff.jpg","ph_square_concrete_pavers_diff.webp",160580,0,0],["ph_square_concrete_pavers_nor_gl.jpg","ph_square_concrete_pavers_nor_gl.webp",229046,0,0],["ph_square_concrete_pavers_rough.jpg","ph_square_concrete_pavers_rough.jpg",34720,0,0],["ph_leafy_grass_diff.jpg","ph_leafy_grass_diff.jpg",342220,0,0],["ph_leafy_grass_nor_gl.jpg","ph_leafy_grass_nor_gl.jpg",616048,0,0],["ph_leafy_grass_rough.jpg","ph_leafy_grass_rough.webp",10252,0,0],["ph_stone_wall_diff.jpg","ph_stone_wall_diff.jpg",223050,0,0],["ph_stone_wall_nor_gl.jpg","ph_stone_wall_nor_gl.webp",399686,0,0],["ph_stone_wall_rough.jpg","ph_stone_wall_rough.webp",5872,0,0],["ph_brick_wall_07_diff.jpg","ph_brick_wall_07_diff.jpg",290650,0,0],["ph_brick_wall_07_nor_gl.jpg","ph_brick_wall_07_nor_gl.jpg",366243,0,0],["ph_brick_wall_07_rough.jpg","ph_brick_wall_07_rough.webp",16082,0,0],["ph_gravel_road_diff.jpg","ph_gravel_road_diff.webp",95108,0,0],["ph_gravel_road_nor_gl.jpg","ph_gravel_road_nor_gl.webp",293138,0,0],["ph_gravel_road_rough.jpg","ph_gravel_road_rough.webp",12960,0,0],["ph2_roof_slates_02_diff.jpg","ph2_roof_slates_02_diff.webp",215980,0,1],["ph2_roof_slates_02_nor_gl.jpg","ph2_roof_slates_02_nor_gl.webp",299098,0,1],["ph2_roof_slates_02_rough.jpg","ph2_roof_slates_02_rough.webp",118502,0,1],["ph2_ceramic_roof_01_diff.jpg","ph2_ceramic_roof_01_diff.webp",192522,0,1],["ph2_ceramic_roof_01_nor_gl.jpg","ph2_ceramic_roof_01_nor_gl.webp",247920,0,1],["ph2_ceramic_roof_01_rough.jpg","ph2_ceramic_roof_01_rough.webp",100600,0,1],["ph2_beige_wall_001_diff.jpg","ph2_beige_wall_001_diff.webp",5320,0,1],["ph2_beige_wall_001_nor_gl.jpg","ph2_beige_wall_001_nor_gl.jpg",153434,0,1],["ph2_beige_wall_001_rough.jpg","ph2_beige_wall_001_rough.webp",91666,0,1],["ph2_plaster_stone_wall_01_diff.jpg","ph2_plaster_stone_wall_01_diff.webp",162952,0,1],["ph2_plaster_stone_wall_01_nor_gl.jpg","ph2_plaster_stone_wall_01_nor_gl.webp",354032,0,1],["ph2_plaster_stone_wall_01_rough.jpg","ph2_plaster_stone_wall_01_rough.webp",2984,0,1],["ph2_yellow_plaster_02_diff.jpg","ph2_yellow_plaster_02_diff.webp",124208,0,1],["ph2_yellow_plaster_02_nor_gl.jpg","ph2_yellow_plaster_02_nor_gl.webp",440916,0,1],["ph2_yellow_plaster_02_rough.jpg","ph2_yellow_plaster_02_rough.webp",34898,0,1],["hd_asphalt_04_diff.jpg","hd_asphalt_04_diff.jpg",1340238,0,0],["hd_asphalt_04_nor_gl.jpg","hd_asphalt_04_nor_gl.jpg",1299980,0,0],["hd_beige_wall_001_diff.jpg","hd_beige_wall_001_diff.webp",68064,0,0],["hd_beige_wall_001_nor_gl.jpg","hd_beige_wall_001_nor_gl.jpg",813689,0,0],["hd_clay_roof_tiles_02_diff.jpg","hd_clay_roof_tiles_02_diff.webp",675508,0,0],["hd_clay_roof_tiles_02_nor_gl.jpg","hd_clay_roof_tiles_02_nor_gl.jpg",964705,0,0],["hd_leafy_grass_diff.jpg","hd_leafy_grass_diff.jpg",1378339,0,0],["hd_leafy_grass_nor_gl.jpg","hd_leafy_grass_nor_gl.jpg",2158947,0,0],["hd_plastered_wall_02_diff.jpg","hd_plastered_wall_02_diff.webp",136926,0,0],["hd_plastered_wall_02_nor_gl.jpg","hd_plastered_wall_02_nor_gl.jpg",958861,0,0],["hd_square_concrete_pavers_diff.jpg","hd_square_concrete_pavers_diff.jpg",775462,0,0],["hd_square_concrete_pavers_nor_gl.jpg","hd_square_concrete_pavers_nor_gl.jpg",963679,0,0],["hd_white_sandstone_blocks_02_diff.jpg","hd_white_sandstone_blocks_02_diff.jpg",1068771,0,0],["hd_white_sandstone_blocks_02_nor_gl.jpg","hd_white_sandstone_blocks_02_nor_gl.webp",653854,0,0],["hd_yellow_plaster_02_diff.jpg","hd_yellow_plaster_02_diff.webp",526558,0,0],["hd_yellow_plaster_02_nor_gl.jpg","hd_yellow_plaster_02_nor_gl.jpg",1247761,0,0],["k2_car_hatchback.gltf","k2_car_hatchback.gltf",10952,0,0],["k2_car_hatchback.bin","k2_car_hatchback.bin",53564,0,0],["k2_car_sedan.gltf","k2_car_sedan.gltf",10928,0,0],["k2_car_sedan.bin","k2_car_sedan.bin",55332,0,0],["k2_car_stationwagon.gltf","k2_car_stationwagon.gltf",10970,0,0],["k2_car_stationwagon.bin","k2_car_stationwagon.bin",56172,0,0],["k2_citybits_texture.png","k2_citybits_texture.webp",9750,0,0],["r2_Hatchback.fbx","r2_Hatchback.fbx",53932,0,0],["r2_Sedan.fbx","r2_Sedan.fbx",55612,0,0],["r2_SUV.fbx","r2_SUV.fbx",59820,0,0],["r2_Van.fbx","r2_Van.fbx",55068,0,0],["r2_Pickup.fbx","r2_Pickup.fbx",58428,0,0]]};
 (function(){

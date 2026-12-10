@@ -33763,4 +33763,250 @@ placerVoitures=(function(o){ return function(I,nm){
 }; })(placerVoitures);
 })();
 /* </s53> */
+/* <s55> */
+/* =================================================================
+   55. Menu « Ajouter » commun avec la carte (10 déc. 2026).
+   Demande de Nicolas : tout ce qui s'ajoute sur la carte s'ajoute en
+   3D, et inversement, dans des menus rangés et rapides d'accès.
+   Le catalogue (familles, icônes, recherche, récents) est celui de la
+   carte, window.CATALOGUE55 (bloc <catalogue55> d'index.html) ; ici on
+   ne branche que les actions de la 3D :
+   - matériel (v:type) : la pose des véhicules (basculerModeVeh), dont le
+     panneau ne montre plus la grille des 35 types, seulement l'élément
+     choisi ;
+   - barrières et rubalise : modes de pose existants (basculerMode) ;
+   - zones, y compris les zones de jalonnement (nouveau type
+     « jalonnement » de CARTE.typesZone) : éditeur de la section 49 ;
+   - point de la ville : clic au sol, nom et description, puis
+     CARTE.ajouterPoi (la carte et les panneaux 3D suivent) ;
+   - jalonneurs automatiques : le bouton de la carte ;
+   - course en live : bascule sur la carte, calque live ouvert.
+   Les anciens boutons restent dans le menu, cachés, pour les modules
+   qui les lisent (états on/off). Le gyroscope passe dans le menu Vue.
+================================================================= */
+(function(){
+if(window.CONSULTATION || !window.CATALOGUE55) return;
+var POI55={actif:false, bas:null, p:null}, MENU3D55=null, POP55=null, ORIG3D55={};
+
+function typeAm55(){ var t=ZN.typeNouveau; return (!t || t==='fermee' || t==='jalonnement') ? 'parking' : t; }
+function quitter55(sauf){
+  if(sauf!=='poi') arreterPoi55();
+  if(sauf!=='zones' && ZN.actif) quitterZones49();
+  if(sauf!=='eq' && EQ.mode) sortirMode();
+  if(sauf!=='veh' && VM.mode) sortirModeVeh();
+}
+function agir55(k){
+  if(k==='jalon'){ quitter55(); var b=$e('e3-ajout'); if(b && !b.classList.contains('on')) b.click(); return; }
+  if(k==='jalon_auto'){
+    quitter55();
+    var a=document.getElementById('b-jalon-auto');
+    if(a){ a.click(); dire('Jalonneurs replacés aux points de décision du tracé. Ctrl+Z pour revenir.'); }
+    return;
+  }
+  if(k==='bar' || k==='rub'){
+    quitter55('eq');
+    if(EQ.mode!==k) basculerMode(k);
+    dire(k==='bar' ? 'Rangée de barrières : clique le début puis la fin au sol. Échap pour arrêter.' : 'Rubalise : clique chaque point au sol, Entrée pour finir, Échap pour arrêter.');
+    return;
+  }
+  if(k.indexOf('v:')===0){
+    var t=k.slice(2);
+    if(!VEH_DEF[t]) return;
+    quitter55('veh');
+    basculerModeVeh(t);
+    return;
+  }
+  if(k==='zj' || k==='zam' || k==='zsv'){
+    quitter55('zones');
+    if(!ZN.actif) entrerZones49();
+    commencerDessin49(k==='zj' ? 'jalonnement' : (k==='zsv' ? 'fermee' : typeAm55()));
+    return;
+  }
+  if(k==='poi'){ quitter55('poi'); lancerPoi55(); return; }
+  if(k==='live'){
+    quitter55();
+    var c=$e('e3-carte'); if(c) c.click();
+    setTimeout(function(){ var l=document.getElementById('b-mode-live'); if(l) l.click(); },400);
+    return;
+  }
+  var o=ORIG3D55[k];
+  if(o) o.click();
+}
+function actif55(){
+  if(POI55.actif || POI55.p) return 'poi';
+  if(EQ.mode==='bar' || EQ.mode==='rub') return EQ.mode;
+  if(VM.mode) return 'v:'+VM.mode;
+  if(ZN.dessin) return ZN.dessin.type==='jalonnement' ? 'zj' : (ZN.dessin.type==='fermee' ? 'zsv' : 'zam');
+  var j=$e('e3-ajout');
+  if(j && j.classList.contains('on')) return 'jalon';
+  return null;
+}
+function dispo55(k){
+  if(k.indexOf('v:')===0) return !!VEH_DEF[k.slice(2)];
+  if(k==='zj' || k==='zam' || k==='zsv') return !!(window.CARTE && CARTE.ajouterZone);
+  if(k==='poi') return !!(window.CARTE && CARTE.ajouterPoi);
+  if(k==='live') return !!document.getElementById('b-mode-live');
+  if(k==='jalon_auto') return !!document.getElementById('b-jalon-auto');
+  if(k==='jalon') return !!$e('e3-ajout');
+  return true;
+}
+
+/* ---------- point de la ville posé dans la scène ---------- */
+function lancerPoi55(){
+  POI55.actif=true; POI55.p=null;
+  var v=$e('e3-vue'); if(v) v.style.cursor='crosshair';
+  dire('Point de la ville : clique au sol à son emplacement. Échap ou clic droit pour annuler.');
+}
+function arreterPoi55(){
+  if(!POI55.actif && !POI55.p) return;
+  POI55.actif=false; POI55.p=null; POI55.bas=null;
+  var v=$e('e3-vue'); if(v) v.style.cursor='';
+  var f=$e('e3-poi55'); if(f) f.hidden=true;
+}
+function formulairePoi55(){
+  var f=$e('e3-poi55');
+  if(!f){
+    f=document.createElement('div'); f.id='e3-poi55';
+    f.innerHTML='<div class="e3-eq-tete"><b>📍 Nouveau point de la ville</b><button class="e3-x" data-a="non" title="Annuler (Échap)">✕</button></div>'+
+      '<input type="text" id="e3-poi55-nom" placeholder="Nom (ex. Salle Denfert)" maxlength="80">'+
+      '<textarea id="e3-poi55-d" rows="2" placeholder="Description (facultatif)" maxlength="300"></textarea>'+
+      '<div class="l"><button data-a="non">Annuler</button><button data-a="oui" class="e3-fort">Ajouter le point</button></div>'+
+      '<p class="e3-discret" style="margin:0">Il apparaît sur la carte, dans la liste des points et en 3D. Il se renomme et se déplace sur la carte.</p>';
+    $e('e3').appendChild(f);
+    f.addEventListener('click',function(ev){
+      var b=ev.target.closest ? ev.target.closest('button') : null;
+      if(!b) return;
+      if(b.dataset.a==='oui') validerPoi55(); else { arreterPoi55(); dire('Point annulé.'); }
+    });
+    f.addEventListener('keydown',function(ev){
+      if(ev.key==='Enter' && ev.target.id==='e3-poi55-nom'){ ev.preventDefault(); validerPoi55(); }
+      else if(ev.key==='Escape'){ ev.preventDefault(); ev.stopPropagation(); arreterPoi55(); dire('Point annulé.'); }
+    });
+  }
+  $e('e3-poi55-nom').value=''; $e('e3-poi55-d').value='';
+  f.hidden=false;
+  setTimeout(function(){ try{ $e('e3-poi55-nom').focus(); }catch(e){} },0);
+}
+function validerPoi55(){
+  var p=POI55.p;
+  if(!p) return;
+  var nom=($e('e3-poi55-nom').value||'').trim();
+  if(!nom){ $e('e3-poi55-nom').focus(); dire('Donne un nom au point.'); return; }
+  var d=($e('e3-poi55-d').value||'').trim();
+  try{ CARTE.ajouterPoi(laDeZ(p.z),loDeX(p.x),nom,d,''); }catch(e){ console.error('Point',e); dire('Le point n’a pas pu être ajouté.'); return; }
+  arreterPoi55();
+  dire('« '+nom+' » ajouté, sur la carte aussi.');
+}
+function brancherPoi55(){
+  var e3=$e('e3');
+  if(!e3 || e3.__poi55) return;
+  e3.__poi55=true;
+  e3.addEventListener('pointerdown',function(e){
+    if(!POI55.actif || !dansVue49(e)) return;
+    if(e.button===2){ e.preventDefault(); e.stopImmediatePropagation(); arreterPoi55(); dire('Point annulé.'); return; }
+    if(e.button!==0) return;
+    POI55.bas={x:e.clientX, y:e.clientY};
+    if(viser(e) || viserVeh(e) || viserEquip(e)) e.stopImmediatePropagation();
+  },true);
+  e3.addEventListener('pointerup',function(e){
+    if(!POI55.actif || !POI55.bas || e.button!==0) return;
+    var b=POI55.bas; POI55.bas=null;
+    if(Math.hypot(e.clientX-b.x,e.clientY-b.y)>5) return;
+    var p=solSousPointeur(e);
+    if(!p) return;
+    e.stopImmediatePropagation();
+    POI55.actif=false; POI55.p=p;
+    var v=$e('e3-vue'); if(v) v.style.cursor='';
+    formulairePoi55();
+  },true);
+  e3.addEventListener('contextmenu',function(e){ if(POI55.actif && dansVue49(e)) e.preventDefault(); },true);
+  addEventListener('keydown',function(e){
+    if(!POI55.actif || e.key!=='Escape') return;
+    e.preventDefault(); e.stopImmediatePropagation();
+    arreterPoi55(); dire('Point annulé.');
+  },true);
+}
+
+/* ---------- le panneau de pose du matériel : l'élément choisi, sans la grille ---------- */
+(function(){
+  var s=document.createElement('style');
+  s.textContent='#e3 #e3-veh .e3-veh-types{display:none}';
+  document.head.appendChild(s);
+})();
+var _majPanneauVeh55=majPanneauVeh;
+majPanneauVeh=function(){
+  _majPanneauVeh55();
+  var p=$e('e3-veh');
+  if(!p || p.hidden || !VM.mode || !VEH_DEF[VM.mode]) return;
+  var b=p.querySelector('.e3-eq-tete b'), t=VEH_DEF[VM.mode], e=CATALOGUE55.element('v:'+VM.mode);
+  if(b) b.textContent=(e ? e[1] : t.icone)+' '+(e ? e[2] : t.nom);
+  if(!p.querySelector('.e3-autre55')){
+    var q=document.createElement('p'); q.className='e3-discret e3-autre55';
+    q.textContent='Autre élément : menu ➕ Ajouter.';
+    p.appendChild(q);
+  }
+};
+
+/* ---------- le menu ---------- */
+function menuPoser55(){
+  var r=null;
+  document.querySelectorAll('#e3 .e3-menu').forEach(function(m){
+    var b=m.querySelector('.e3-menu-b');
+    if(b && /Poser|Ajouter/.test((b.dataset.lib||'')+' '+b.textContent)) r=m;
+  });
+  return r;
+}
+function ranger55(){
+  var m=menuPoser55(), pop=m && m.querySelector('.e3-pop');
+  if(!pop) return;
+  var cache=pop.querySelector('.cat55-orig');
+  if(!cache){ cache=document.createElement('div'); cache.className='cat55-orig'; pop.appendChild(cache); }
+  var neufs=false;
+  Array.prototype.slice.call(pop.children).forEach(function(c){
+    if(c===cache || (MENU3D55 && c===MENU3D55.racine)) return;
+    cache.appendChild(c); neufs=true;
+  });
+  if(!neufs && MENU3D55) return;
+  /* boutons ajoutés par d'autres modules et que le catalogue ne connaît pas */
+  var connus={'e3-ajout':1,'e3-b-veh':1,'e3-b-bar':1,'e3-b-rub':1,'e3-b-zones':1}, autres=[];
+  Array.prototype.slice.call(cache.querySelectorAll('button')).forEach(function(b){
+    if(connus[b.id]) return;
+    var id='autre3d:'+autres.length, tx=b.textContent.trim(), ic=(tx.match(/^\S+/)||['➕'])[0];
+    ORIG3D55[id]=b;
+    autres.push([id, /[A-Za-zÀ-ÿ]/.test(ic) ? '➕' : ic, tx.replace(/^\S+\s+/,'') || tx, b.title||'']);
+  });
+  if(!MENU3D55){
+    MENU3D55=CATALOGUE55.construire(pop,{agir:agir55, dispo:dispo55, actif:actif55, autres:function(){ return MENU3D55 ? MENU3D55.__autres : []; }});
+    var mb=m.querySelector('.e3-menu-b');
+    mb.dataset.lib='Poser'; mb.textContent='➕ Ajouter';
+    mb.title='Ajouter : jalonneurs, barrières, matériel, zones… (comme sur la carte)';
+    mb.addEventListener('click',function(){ setTimeout(function(){ if(!pop.hidden){ ranger55(); MENU3D55.ouvrir(); } },0); });
+    POP55=pop;
+    /* le menu reste en surbrillance pendant une pose, quelle qu'elle soit */
+    (function(){ var st=document.createElement('style'); st.textContent='#e3 .e3-menu.actif55>.e3-menu-b{border-color:#F2B33D;color:#F2B33D}'; document.head.appendChild(st); })();
+    setInterval(function(){ var a=actif55(); m.classList.toggle('actif55',!!a); if(!pop.hidden) MENU3D55.marquer(); },400);
+  }
+  MENU3D55.__autres=autres;
+  pop.insertBefore(MENU3D55.racine,pop.firstChild);
+  MENU3D55.redessiner();
+}
+/* Vue : le gyroscope rejoint les points de vue ; Afficher : « Animations » */
+function rangerVue55(){
+  var g=$e('e3-gyro'), h=$e('e3-v-haute');
+  if(g && h && h.parentNode && g.parentNode!==h.parentNode) h.parentNode.insertBefore(g,h.nextSibling);
+  document.querySelectorAll('#e3 .e3-menu .e3-pop-titre').forEach(function(t){
+    if(t.textContent==='Options' && t.parentNode && t.parentNode.querySelector('#e3-peloton,#e3-chien')) t.textContent='Animations';
+  });
+}
+var _brancherInterface55=brancherInterface;
+brancherInterface=function(){
+  _brancherInterface55();
+  setTimeout(function(){
+    try{ ranger55(); }catch(e){ console.warn('menu Ajouter 3D :',e); }
+    try{ rangerVue55(); }catch(e){ console.warn('menu Vue 3D :',e); }
+    try{ brancherPoi55(); }catch(e){ console.warn('points 3D :',e); }
+  },50);
+};
+})();
+/* </s55> */
 })();
