@@ -32616,8 +32616,12 @@ if(HORS50){
     }
     if(!tas.vide()) groupe.add(new THREE.Mesh(tas.geo(),MAT.perso));
   };
-  etapePiste2=function(){};
-  for(var i50=ETAPES.length-1;i50>=0;i50--) if(/^Piste d.obstacles$|chemin de la piste/.test(ETAPES[i50][0])) ETAPES.splice(i50,1);
+  /* la marche course garde la piste d'obstacles (posée sur la bande de béton peinte en s53) ;
+     le ruban de gravier qui relie les obstacles y couperait l'herbe en diagonale */
+  var PISTE50=PROJET.id==='marche-course';
+  if(PISTE50) cheminGraviers=function(){ if(PH.chemin){ monde.remove(PH.chemin); PH.chemin.geometry.dispose(); PH.chemin=null; } };
+  else etapePiste2=function(){};
+  for(var i50=ETAPES.length-1;i50>=0;i50--) if((PISTE50 ? /chemin de la piste/ : /^Piste d.obstacles$|chemin de la piste/).test(ETAPES[i50][0])) ETAPES.splice(i50,1);
 }
 
 function sol50(x,z){ var y=solReel(x,z); return (y===null || y===undefined) ? hauteur(x,z) : y; }
@@ -33292,7 +33296,8 @@ ETAPES.push(['Textures sans répétition',function(){
    doublaient en rubans sombres sont retirées, comme les taches beiges
    tirées de la photo. En volume : deux tennis clôturés, le gymnase et
    ses toits d'acier bleu (à la place du bâtiment IGN, dessiné en
-   maison), deux abris, les arbres de l'allée, les voitures du parking.
+   maison), les deux Mouv'roc, les portiques de tractions près de
+   l'arrivée, les arbres de l'allée, les voitures du parking.
    Repère : mètres depuis le départ (46.416717, -0.221429), x vers
    l'est, n vers le nord. Rien de tout cela sur les autres projets.
 ================================================================= */
@@ -33321,7 +33326,17 @@ var TENNIS=[{x:5.55, n:49.1, w:16.6, l:35.7, c:'#5a775c'}, {x:-10.7, n:53.9, w:1
 /* gymnase : centre, longueur (axe a), largeur, hauteur à l'égout, couleur du toit, p pignon / f plat */
 var GYM=[[38.5,43,30.5,24,8.5,'#4f78a8','p'], [41,59,27,9.5,5.5,'#86a2bd','p'], [65,31.5,24,12,6,'#4f78a8','p'],
   [93,34.5,30.5,24.5,8.5,'#4f78a8','p'], [94,51.5,26,11.5,6,'#6f87a3','p'], [56.4,46,4,11,4,'#d8d5cb','f'], [75.5,42.6,5,11,4,'#d8d5cb','f']];
-var ABRIS=[[54,-43.7],[67.7,-52]];
+/* Mouv'roc (photos de Nicolas, 9 déc.) : les deux carrés blancs près du mur d'escalade */
+var MOUVROC=[[53.5,-43.4],[67.7,-52.1]], ANG_MV=-10*PI/180;
+/* aires des portiques, près de l'arrivée : centre, longueur (axe a), largeur, angle en degrés, sol (b dalle, g gravier blanc) */
+var AIRES=[{x:2.7,n:-14.5,A:6.6,B:5.8,ang:-27,s:'b'}, {x:7.7,n:-18.4,A:7.8,B:3.6,ang:-20,s:'b'},
+  {x:15.3,n:-22.1,A:5.8,B:4.6,ang:-20,s:'g'}, {x:21.8,n:-25.4,A:6.4,B:6.4,ang:-26,s:'g'}];
+/* portiques galvanisés : aire, hauteur, montants (a), rangées (b) ; plaques = grand portique ; échelle = travées à barreaux ;
+   stations = barres seules à des hauteurs différentes */
+var PORTIQUES=[{aire:0, h:3.6, a:[-2.4,-0.8,0.8,2.4], b:[-1.1,1.1], plaques:1},
+  {aire:1, h:2.5, a:[-3.3,-1.1,1.1,3.3], b:[-0.6,0.6], echelle:[0,1,2]},
+  {aire:2, h:2.6, a:[-2.4,0,2.4], b:[-0.6,0.6], stations:[2.15,2.4,2.6]},
+  {aire:3, h:3.7, a:[-2.4,-0.8,0.8,2.4], b:[-1.2,1.2], plaques:1}];
 var ARBRES=[[38.7,-29.3],[35.3,-36.7],[44,-36.7],[43.3,-42],[24.7,-54],[35.3,-58],[22,-60.4],[32,-65],[18,-66],
   [28.7,-71],[14.7,-73],[25.3,-75.7],[12,-77.7],[22.7,-81.7],[8.7,-82.4],[52,-8],[62,-12],[25.3,-50],
   [21.9,23.7],[40.2,21.3],[52.9,6],[64.8,60.8]];
@@ -33448,6 +33463,190 @@ function bloc53(G,M,o){
   if(typeof marquerPoly==='function'){ var pts=[]; C.forEach(function(c){ var w=L(c[0],c[1]); pts.push(w[0],w[1]); }); marquerPoly(pts); }
 }
 
+/* ---------- Mouv'roc et portiques de tractions ---------- */
+function Hs53(x,z){ return (typeof sol50==='function') ? sol50(x,z) : hauteur(x,z); }
+/* tube entre deux points : n faces (4 = carré), uv en mètres le long (rep), fonds optionnels */
+function prisme53(g,P,Q,r,n,rep,fonds){
+  var d=[Q[0]-P[0],Q[1]-P[1],Q[2]-P[2]], L=Math.hypot(d[0],d[1],d[2])||1; d=[d[0]/L,d[1]/L,d[2]/L];
+  var ref=Math.abs(d[1])<0.9?[0,1,0]:[1,0,0];
+  var e1=[d[1]*ref[2]-d[2]*ref[1], d[2]*ref[0]-d[0]*ref[2], d[0]*ref[1]-d[1]*ref[0]], l1=Math.hypot(e1[0],e1[1],e1[2]);
+  e1=[e1[0]/l1,e1[1]/l1,e1[2]/l1];
+  var e2=[d[1]*e1[2]-d[2]*e1[1], d[2]*e1[0]-d[0]*e1[2], d[0]*e1[1]-d[1]*e1[0]], off=n===4?PI/4:0, v=rep?L/rep:1;
+  function pt(B,t){ var c=Math.cos(t)*r, s=Math.sin(t)*r; return [B[0]+c*e1[0]+s*e2[0], B[1]+c*e1[1]+s*e2[1], B[2]+c*e1[2]+s*e2[2]]; }
+  for(var k=0;k<n;k++){
+    var t0=off+2*PI*k/n, t1=off+2*PI*(k+1)/n;
+    g.quad(pt(P,t0),pt(P,t1),pt(Q,t1),pt(Q,t0),[0,0],[1,0],[1,v],[0,v]);
+    if(fonds){ g.tri(Q,pt(Q,t0),pt(Q,t1),[0.5,0.5],[0.5+Math.cos(t0)/2,0.5+Math.sin(t0)/2],[0.5+Math.cos(t1)/2,0.5+Math.sin(t1)/2]);
+      g.tri(P,pt(P,t1),pt(P,t0),[0.5,0.5],[0.5+Math.cos(t1)/2,0.5+Math.sin(t1)/2],[0.5+Math.cos(t0)/2,0.5+Math.sin(t0)/2]); }
+  }
+}
+/* pavé dans un repère tourné (P(a,b,y) donne le point du monde), uv en mètres */
+function boite53(g,P,a0,a1,b0,b1,y0,y1,gDessus){
+  var c=[[a0,b0],[a1,b0],[a1,b1],[a0,b1]];
+  for(var s=0;s<4;s++){ var p=c[s], q=c[(s+1)%4], l=Math.hypot(q[0]-p[0],q[1]-p[1]);
+    g.quad(P(p[0],p[1],y0),P(q[0],q[1],y0),P(q[0],q[1],y1),P(p[0],p[1],y1),[0,0],[l,0],[l,y1-y0],[0,y1-y0]); }
+  (gDessus||g).quad(P(a0,b0,y1),P(a1,b0,y1),P(a1,b1,y1),P(a0,b1,y1),[a0,b0],[a1,b0],[a1,b1],[a0,b1]);
+  g.quad(P(a0,b0,y0),P(a1,b0,y0),P(a1,b1,y0),P(a0,b1,y0),[0,0],[1,0],[1,1],[0,1]);
+}
+function repere53(cx,cn,ang){
+  function L(a,b){ var q=tourner(cx,cn,a,b,ang); return W(q[0],q[1]); }
+  return {L:L, sol:function(a,b,y){ var w=L(a,b); return [w[0],Hs53(w[0],w[1])+y,w[1]]; }};
+}
+/* aire sous les portiques : dalle de béton ou gravier blanc tenu par une bordure */
+function aire53(G,r,i){
+  var F=repere53(r.x,r.n,r.ang*PI/180), A=r.A/2, B=r.B/2, dy=0.05+0.006*i, k=r.s==='g'?'gravierBlanc':'dalle';
+  var g=G[k]||(G[k]=new Geo53()), gb=G.bordure||(G.bordure=new Geo53()), NA=Math.ceil(r.A), NB=Math.ceil(r.B), j, u;
+  for(j=0;j<NB;j++) for(u=0;u<NA;u++){
+    var a0=-A+2*A*u/NA, a1=-A+2*A*(u+1)/NA, b0=-B+2*B*j/NB, b1=-B+2*B*(j+1)/NB;
+    g.quad(F.sol(a0,b0,dy),F.sol(a1,b0,dy),F.sol(a1,b1,dy),F.sol(a0,b1,dy),[a0/1.5,b0/1.5],[a1/1.5,b0/1.5],[a1/1.5,b1/1.5],[a0/1.5,b1/1.5]);
+  }
+  var C=[[-A,-B],[A,-B],[A,B],[-A,B]], N=[[0,-1],[1,0],[0,1],[-1,0]], e=r.s==='g'?0.15:0, hb=r.s==='g'?dy+0.06:dy;
+  for(var s=0;s<4;s++){
+    var p=C[s], q=C[(s+1)%4], la=Math.hypot(q[0]-p[0],q[1]-p[1]), dx=(q[0]-p[0])/la, db=(q[1]-p[1])/la, n=Math.max(1,Math.ceil(la));
+    for(var t=0;t<n;t++){
+      var f0=t/n*la-(t===0?e:0), f1=(t+1)/n*la;
+      var pa=[p[0]+dx*f0,p[1]+db*f0], pb=[p[0]+dx*f1,p[1]+db*f1], oa=[pa[0]+N[s][0]*e,pa[1]+N[s][1]*e], ob=[pb[0]+N[s][0]*e,pb[1]+N[s][1]*e];
+      gb.quad(F.sol(oa[0],oa[1],-0.05),F.sol(ob[0],ob[1],-0.05),F.sol(ob[0],ob[1],hb),F.sol(oa[0],oa[1],hb),[f0,0],[f1,0],[f1,0.2],[f0,0.2]);
+      if(e){
+        gb.quad(F.sol(pa[0],pa[1],hb),F.sol(pb[0],pb[1],hb),F.sol(ob[0],ob[1],hb),F.sol(oa[0],oa[1],hb),[f0,0],[f1,0],[f1,0.15],[f0,0.15]);
+        gb.quad(F.sol(pa[0],pa[1],dy),F.sol(pb[0],pb[1],dy),F.sol(pb[0],pb[1],hb),F.sol(pa[0],pa[1],hb),[f0,0],[f1,0],[f1,0.1],[f0,0.1]);
+      }
+    }
+  }
+}
+/* portique galvanisé : montants percés, longerons, barres de traction, plaques au sommet */
+function portique53(G,p){
+  var r=AIRES[p.aire], F=repere53(r.x,r.n,r.ang*PI/180), y0=1e9;
+  [[-r.A/2,-r.B/2],[r.A/2,-r.B/2],[r.A/2,r.B/2],[-r.A/2,r.B/2],[0,0]].forEach(function(c){ var w=F.L(c[0],c[1]); y0=Math.min(y0,Hs53(w[0],w[1])); });
+  function P(a,b,y){ var w=F.L(a,b); return [w[0],y0+y,w[1]]; }
+  function g(k){ return G[k]||(G[k]=new Geo53()); }
+  var gm=g('galvaPerce'), gb=g('galva'), a=p.a, b=p.b, h=p.h, i, j, x;
+  a.forEach(function(ai,i){ b.forEach(function(bj){ prisme53(gm,P(ai,bj,-0.1),P(ai,bj,p.stations?p.stations[i]+0.12:h),0.04,4,0.075); }); });
+  if(p.stations){
+    a.forEach(function(ai,i){ prisme53(gb,P(ai,b[0]-0.05,p.stations[i]),P(ai,b[1]+0.05,p.stations[i]),0.016,8); });
+    return;
+  }
+  b.forEach(function(bj){ prisme53(gm,P(a[0]-0.04,bj,h-0.04),P(a[a.length-1]+0.04,bj,h-0.04),0.04,4,0.075); });
+  a.forEach(function(ai){ prisme53(gm,P(ai,b[0]-0.04,h-0.04),P(ai,b[1]+0.04,h-0.04),0.04,4,0.075); });
+  (p.echelle||[]).forEach(function(k){ for(x=a[k]+0.3;x<a[k+1]-0.1;x+=0.35) prisme53(gb,P(x,b[0],h-0.04),P(x,b[1],h-0.04),0.016,8); });
+  if(!p.plaques) return;
+  /* barres de traction à mi-hauteur sur les deux faces, bras en porte-à-faux, échelle au sommet de la travée du milieu */
+  b.forEach(function(bj,j){
+    var sg=j?1:-1;
+    for(i=1;i<a.length;i++) prisme53(gb,P(a[i-1],bj+sg*0.05,h-1.2),P(a[i],bj+sg*0.05,h-1.2),0.016,8);
+    for(i=1;i<a.length-1;i++) prisme53(gb,P(a[i],bj,h-0.35),P(a[i],bj+sg*0.65,h-0.35),0.02,8);
+  });
+  var m=Math.floor(a.length/2)-1;
+  for(x=a[m]+0.25;x<a[m+1]-0.1;x+=0.4) prisme53(gb,P(x,b[0],h-0.04),P(x,b[1],h-0.04),0.016,8);
+  var gp=g('plaque');
+  a.forEach(function(ai,i){ b.forEach(function(bj,j){
+    var sg=j?1:-1;
+    if(i===0 || i===a.length-1) prisme53(gp,P(ai,bj+sg*0.045,h-0.06),P(ai,bj+sg*0.075,h-0.06),0.23,18,0,true);
+    else boite53(gp,P,ai-0.16,ai+0.16,bj+sg*0.045,bj+sg*0.075,h-0.12,h+0.32);
+  }); });
+}
+/* les barres noires et blanches et le bloc de béton, au nord-ouest du grand portique */
+function stations53(G){
+  var r=AIRES[0], F=repere53(r.x,r.n,r.ang*PI/180), w=F.L(-5.2,0), y0=Hs53(w[0],w[1]);
+  function P(a,b,y){ var q=F.L(a,b); return [q[0],y0+y,q[1]]; }
+  var gz=G.zebre||(G.zebre=new Geo53()), gb=G.galva||(G.galva=new Geo53());
+  [-1.1,0,1.1].forEach(function(bj){ prisme53(gz,P(-5.2,bj,-0.1),P(-5.2,bj,2.5),0.045,8,0.5); });
+  prisme53(gb,P(-5.2,-1.1,2.15),P(-5.2,0,2.15),0.016,8);
+  prisme53(gb,P(-5.2,0,2.4),P(-5.2,1.1,2.4),0.016,8);
+  var q=F.L(-5.6,-3.3), y1=Hs53(q[0],q[1]);
+  boite53(G.socle||(G.socle=new Geo53()),function(a,b,y){ var t=F.L(a,b); return [t[0],y1+y,t[1]]; },-6.4,-4.8,-3.7,-2.9,-0.1,0.6);
+}
+function mouvroc53(G,c,k){
+  var F=repere53(c[0],c[1],ANG_MV), S=3.7, y0=1e9;
+  [[-S,-S],[S,-S],[S,S],[-S,S],[0,0]].forEach(function(q){ var w=F.L(q[0],q[1]); y0=Math.min(y0,Hs53(w[0],w[1])); });
+  function P(a,b,y){ var w=F.L(a,b); return [w[0],y0+y,w[1]]; }
+  function g(n){ return G[n]||(G[n]=new Geo53()); }
+  /* tapis de caoutchouc noir, posé sur le relief */
+  var gc=g('caoutchouc'), N=8, i, j;
+  for(j=0;j<N;j++) for(i=0;i<N;i++){
+    var a0=-S+2*S*i/N, a1=-S+2*S*(i+1)/N, b0=-S+2*S*j/N, b1=-S+2*S*(j+1)/N;
+    gc.quad(F.sol(a0,b0,0.035),F.sol(a1,b0,0.035),F.sol(a1,b1,0.035),F.sol(a0,b1,0.035),[a0/2,b0/2],[a1/2,b0/2],[a1/2,b1/2],[a0/2,b1/2]);
+  }
+  [[-S,-S,S,-S],[S,-S,S,S],[S,S,-S,S],[-S,S,-S,-S]].forEach(function(e){
+    for(var t=0;t<N;t++){ var f0=t/N, f1=(t+1)/N, a0=e[0]+(e[2]-e[0])*f0, b0=e[1]+(e[3]-e[1])*f0, a1=e[0]+(e[2]-e[0])*f1, b1=e[1]+(e[3]-e[1])*f1;
+      gc.quad(F.sol(a0,b0,-0.03),F.sol(a1,b1,-0.03),F.sol(a1,b1,0.035),F.sol(a0,b0,0.035),[0,0],[1,0],[1,0.05],[0,0.05]); }
+  });
+  /* deux arches bleues arrondies, toit plat entre elles */
+  var H=3.0, Rc=0.55, A=2.85, w=0.28, d=0.16, gbl=g('bleu');
+  [-2.35,2.35].forEach(function(bb){
+    var ch=[[-A,-0.1,-1,0],[-A,H-Rc,-1,0]], t;
+    for(i=1;i<=8;i++){ t=PI-i/8*PI/2; ch.push([-A+Rc+Rc*Math.cos(t),H-Rc+Rc*Math.sin(t),Math.cos(t),Math.sin(t)]); }
+    ch.push([A-Rc,H,0,1]);
+    for(i=1;i<=8;i++){ t=PI/2-i/8*PI/2; ch.push([A-Rc+Rc*Math.cos(t),H-Rc+Rc*Math.sin(t),Math.cos(t),Math.sin(t)]); }
+    ch.push([A,-0.1,1,0]);
+    function cp(e,s,f){ return P(e[0]+e[2]*s*w/2, bb+f*d/2, e[1]+e[3]*s*w/2); }
+    for(i=1;i<ch.length;i++){
+      var p=ch[i-1], q=ch[i];
+      gbl.quad(cp(p,1,-1),cp(q,1,-1),cp(q,1,1),cp(p,1,1),[0,0],[1,0],[1,1],[0,1]);
+      gbl.quad(cp(p,-1,-1),cp(q,-1,-1),cp(q,-1,1),cp(p,-1,1),[0,0],[1,0],[1,1],[0,1]);
+      gbl.quad(cp(p,1,-1),cp(q,1,-1),cp(q,-1,-1),cp(p,-1,-1),[0,0],[1,0],[1,1],[0,1]);
+      gbl.quad(cp(p,1,1),cp(q,1,1),cp(q,-1,1),cp(p,-1,1),[0,0],[1,0],[1,1],[0,1]);
+    }
+  });
+  boite53(g('toitDessous'),P,-A+0.08,A-0.08,-2.35,2.35,2.92,3.08,g('toitBlanc'));
+  /* colonne d'agrès au centre */
+  boite53(g('armoire'),P,-0.75,0.75,-0.95,0.95,0.03,2.92);
+  var ge=g('equip');
+  [-1,1].forEach(function(s){
+    [-0.55,0.55].forEach(function(bb){ prisme53(ge,P(s*0.75,bb,2.3),P(s*1.75,bb,2.3),0.025,8); });
+    prisme53(ge,P(s*1.75,-0.65,2.3),P(s*1.75,0.65,2.3),0.018,8);
+  });
+  [-0.4,0.4].forEach(function(aa){ prisme53(ge,P(aa,1.08,0.03),P(aa,1.08,2.4),0.025,8); });
+  for(var y=0.35;y<2.3;y+=0.3) prisme53(ge,P(-0.4,1.08,y),P(0.4,1.08,y),0.016,8);
+  [-0.3,0.3].forEach(function(aa){ prisme53(ge,P(aa,-0.95,1.15),P(aa,-1.65,1.15),0.022,8); prisme53(ge,P(aa,-1.65,0.03),P(aa,-1.65,1.15),0.025,8); });
+  var pl=[[-0.75,1.0],[-2.0,0.3]];
+  boite53(ge,function(a,b,yy){ var f=(a-pl[0][0])/(pl[1][0]-pl[0][0]); return P(a,b,yy+pl[0][1]+(pl[1][1]-pl[0][1])*f); },-2.0,-0.75,-0.22,0.22,-0.04,0);
+  prisme53(ge,P(-1.95,0,0.03),P(-1.95,0,0.3),0.03,8);
+  /* deux bancs bleus */
+  [-1,1].forEach(function(s){
+    boite53(gbl,P,s>0?1.4:-2.6,s>0?2.6:-1.4,-1.95,-1.63,0.42,0.47);
+    [s>0?1.45:-2.55, s>0?2.55:-1.45].forEach(function(aa){ boite53(gbl,P,aa-0.03,aa+0.03,-1.93,-1.65,0.03,0.42); });
+  });
+  /* pneus de tracteur près du second */
+  if(k===1) [[5.0,2.0],[7.2,3.0]].forEach(function(q){
+    var w2=F.L(q[0],q[1]), m=new THREE.Mesh(new THREE.TorusGeometry(0.62,0.22,10,24), G.matPneu);
+    m.rotation.x=PI/2; m.position.set(w2[0],Hs53(w2[0],w2[1])+0.2,w2[1]); m.castShadow=true; m.receiveShadow=true; monde.add(m);
+  });
+}
+function matsAgres53(M,G){
+  function std(o){ o.side=THREE.DoubleSide; return new THREE.MeshStandardMaterial(o); }
+  var perce=texte53(32,64,function(g,w,h){ g.fillStyle='#aab0b5'; g.fillRect(0,0,w,h); g.fillStyle='rgba(255,255,255,.18)'; g.fillRect(0,0,3,h);
+    g.fillStyle='#2b2f33'; g.beginPath(); g.ellipse(w/2,h/2,5,9,0,0,2*PI); g.fill(); });
+  var zeb=texte53(8,64,function(g,w,h){ g.fillStyle='#f2f2ee'; g.fillRect(0,0,w,h); g.fillStyle='#141414'; g.fillRect(0,0,w,h/2); });
+  var grav=texte53(256,256,function(g,w,h){ g.fillStyle='#d9d5ca'; g.fillRect(0,0,w,h);
+    for(var i=0;i<5200;i++){ var l=180+Math.floor(Math.random()*70), r=0.8+Math.random()*2.2; g.fillStyle='rgb('+l+','+(l-3)+','+(l-10)+')';
+      g.beginPath(); g.arc(Math.random()*w,Math.random()*h,r,0,2*PI); g.fill(); }
+    bruit53(g,w,h,3000,0.08); });
+  var dal=texte53(256,256,function(g,w,h){ g.fillStyle='#bdbab2'; g.fillRect(0,0,w,h); bruit53(g,w,h,9000,0.05);
+    g.fillStyle='rgba(60,58,52,.45)'; g.fillRect(0,0,w,2); g.fillRect(0,0,2,h); });
+  var caou=texte53(128,128,function(g,w,h){ g.fillStyle='#2a2c2f'; g.fillRect(0,0,w,h); bruit53(g,w,h,2600,0.07);
+    g.fillStyle='rgba(0,0,0,.35)'; g.fillRect(0,0,w,1); g.fillRect(0,0,1,h); });
+  var arm=texte53(256,256,function(g,w,h){ g.fillStyle='#d3d6d9'; g.fillRect(0,0,w,h); bruit53(g,w,h,1500,0.03);
+    g.fillStyle='rgba(70,75,80,.55)'; g.fillRect(0,0,3,h); g.fillRect(0,0,w,3);
+    g.fillStyle='rgba(40,44,48,.75)'; g.fillRect(60,70,70,46); g.fillRect(140,150,52,36);
+    g.fillStyle='rgba(200,40,40,.7)'; g.fillRect(60,62,70,6); });
+  var poly={polygonOffset:true, polygonOffsetFactor:-3, polygonOffsetUnits:-3};
+  M.bleu=std({color:0x1d5ccc, roughness:0.35, metalness:0.3});
+  M.toitBlanc=std({color:0xededea, roughness:0.7});
+  M.toitDessous=std({color:0xb7bbc0, roughness:0.6, metalness:0.2});
+  M.armoire=std({map:arm, roughness:0.55, metalness:0.15});
+  M.equip=std({color:0x3c4146, roughness:0.45, metalness:0.5});
+  M.caoutchouc=std(Object.assign({map:caou, roughness:0.95}, poly));
+  M.galvaPerce=std({map:perce, roughness:0.45, metalness:0.55});
+  M.galva=std({color:0xb5babe, roughness:0.35, metalness:0.65});
+  M.plaque=std({color:0x8c9297, roughness:0.5, metalness:0.5});
+  M.zebre=std({map:zeb, roughness:0.5, metalness:0.2});
+  M.gravierBlanc=std(Object.assign({map:grav, roughness:0.95}, poly));
+  M.dalle=std(Object.assign({map:dal, roughness:0.9}, poly));
+  M.bordure=std({color:0xa8a49b, roughness:0.9});
+  G.matPneu=new THREE.MeshStandardMaterial({color:0x1c1c1c, roughness:0.9});
+}
+
 /* ---------- tennis ---------- */
 function tennis53(G,t){
   var A=t.w/2, B=t.l/2;
@@ -33502,7 +33701,11 @@ function construire53(){
     bloc53(G,M,{x:b[0], n:b[1], A:b[2], B:b[3], h:b[4], ang:TH, toit:b[6], acier:b[6]==='p'?M.acier(b[5]):null, vitres:hall,
       portes:hall?[[0,i===0?-6:6,3.2,2.7]]:(i===2?[[0,0,2.4,2.4]]:[])});
   });
-  ABRIS.forEach(function(a){ bloc53(G,M,{x:a[0], n:a[1], A:6.3, B:6.3, h:2.7, ang:-10*PI/180, toit:'f', murs:'enduit', portes:[[2,0,1.0,2.1]]}); });
+  matsAgres53(M,G);
+  MOUVROC.forEach(function(c,k){ mouvroc53(G,c,k); });
+  AIRES.forEach(function(r,i){ aire53(G,r,i); });
+  PORTIQUES.forEach(function(p){ portique53(G,p); });
+  stations53(G);
   var maille=texte53(64,64,function(g,w,h){ g.clearRect(0,0,w,h); g.strokeStyle='rgba(38,52,42,.95)'; g.lineWidth=1.6;
     for(var k=-w;k<=w;k+=16){ g.beginPath(); g.moveTo(k,0); g.lineTo(k+h,h); g.stroke(); g.beginPath(); g.moveTo(k+h,0); g.lineTo(k,h); g.stroke(); } });
   var filet=texte53(64,64,function(g,w,h){ g.clearRect(0,0,w,h); g.strokeStyle='rgba(25,25,25,.95)'; g.lineWidth=1.4;
@@ -33512,13 +33715,13 @@ function construire53(){
   M.poteau=new THREE.MeshStandardMaterial({color:0x2b3a30, roughness:0.5, metalness:0.5});
   TENNIS.forEach(function(t){ tennis53(G,t); });
   Object.keys(G).forEach(function(k){
-    var q=G[k]; if(!q.p.length || !M[k]) return;
+    var q=G[k]; if(!q.p || !q.p.length || !M[k]) return;
     var geo=new THREE.BufferGeometry();
     geo.setAttribute('position',new THREE.Float32BufferAttribute(q.p,3));
     geo.setAttribute('normal',new THREE.Float32BufferAttribute(q.n,3));
     geo.setAttribute('uv',new THREE.Float32BufferAttribute(q.u,2));
     var m=new THREE.Mesh(geo,M[k]);
-    m.castShadow=!/grillage|filet/.test(k); m.receiveShadow=true; m.userData.decor53=k;
+    m.castShadow=!/grillage|filet|caoutchouc|gravierBlanc|dalle/.test(k); m.receiveShadow=true; m.userData.decor53=k;
     monde.add(m);
   });
 }
@@ -33538,7 +33741,11 @@ function apres53(re,fn){
 }
 apres53(/^Lecture des données/, retoucherDonnees53);
 apres53(/^Photo aérienne/, peindreSol53);
-ETAPES.push(['Abords du départ : gymnase, tennis, abris', function(){ try{ construire53(); }catch(e){ console.error('décor 53',e); } }]);
+ETAPES.push(['Abords du départ : gymnase, tennis, Mouv’roc, portiques', function(){ try{ construire53(); }catch(e){ console.error('décor 53',e); } }]);
+/* la piste d'obstacles : la section 48 retire des cartes IGN cette étape propre à Saint-Maixent ;
+   la marche course la reprend, obstacles posés sur la bande de béton (PISTE_MC de la carte) */
+if(!ETAPES.some(function(e){ return /^Piste d.obstacles$/.test(e[0]); }))
+  ETAPES.push(['Piste d’obstacles', function(){ try{ etapePiste2(); }catch(e){ console.error('piste 53',e); } }]);
 placerVoitures=(function(o){ return function(I,nm){
   var s=o(I,nm), n=s.length||1;
   VOITURES.forEach(function(v,k){ var w=W(v[0],v[1]); s[k%n].push([w[0],w[1],v[2],-1]); });
