@@ -12090,108 +12090,165 @@ function trouP(t,o,u0,u1,v0,v1,rebord){
 }
 var W=1.6; /* demi-largeur du couloir */
 
+/* Modèles refaits le 10 déc. 2026 d'après le TTA 150, titre XIV, chapitre 3
+   (« Le parcours d'obstacles », cotes du texte, schéma d'ensemble et photos) :
+   tubes peints en blanc, béton, rondin et planches. u = sens de course,
+   v = travers, h = hauteur. Les creux (gué, fossés, fosse, tranchées) sont
+   dans PISTE_CREUX (section 15). */
+PC.blanc=teinte(0xecece6); PC.gris=teinte(0xa4a7a9); PC.planche=teinte(0x9b7752);
+PC.rondin=teinte(0x6f5236); PC.betonC=teinte(0xaca89f);
+PC.betonP=teinte(0x8f8b83); /* béton gris : la teinte claire sortait presque blanche au soleil */
+function tube8(t,o,u0,v0,h0,u1,v1,h1,r,col){
+  var a=PS(o,u0,v0,h0), b=PS(o,u1,v1,h1);
+  tube(t,a[0],a[1],a[2],b[0],b[1],b[2],r,r,8,col,false,false);
+}
+/* poutre en tube blanc cintré : U renversé, pieds en v0 et v1 */
+function arceauP(t,o,u,v0,v1,h,r,col){
+  var c=Math.min(0.15,h*0.2);
+  tube8(t,o,u,v0,-0.1,u,v0,h-c,r,col);
+  tube8(t,o,u,v0,h-c,u,v0+c,h,r,col);
+  tube8(t,o,u,v0+c,h,u,v1-c,h,r,col);
+  tube8(t,o,u,v1-c,h,u,v1,h-c,r,col);
+  tube8(t,o,u,v1,h-c,u,v1,-0.1,r,col);
+}
+/* rebord d'un creux, de largeur e */
+function bordP(t,o,u0,u1,v0,v1,h,col,e){
+  e=e||0.15;
+  boiteP(t,o,u0-e,u0,v0-e,v1+e,-0.05,h,col); boiteP(t,o,u1,u1+e,v0-e,v1+e,-0.05,h,col);
+  boiteP(t,o,u0,u1,v0-e,v0,-0.05,h,col); boiteP(t,o,u0,u1,v1,v1+e,-0.05,h,col);
+}
+/* montant de portique sur son plot de béton */
+function montantP(t,o,u,v,h,r,col){
+  boiteP(t,o,u-0.25,u+0.25,v-0.25,v+0.25,-0.05,0.35,PC.beton);
+  tube8(t,o,u,v,0.3,u,v,h,r,col);
+}
 var PISTE_OBS={
-  1:function(t,o){ /* échelle de corde : portique de 5 m, deux faces de corde */
-    [-W,W].forEach(function(v){ tubeP(t,o,0,v,0,0,v,5.2,0.1,PC.bois); tubeP(t,o,-1.4,v,0,0,v,3,0.06,PC.bois); tubeP(t,o,1.4,v,0,0,v,3,0.06,PC.bois); });
-    tubeP(t,o,0,-W-0.1,5.1,0,W+0.1,5.1,0.11,PC.bois);
+  1:function(t,o){ /* échelle de corde accrochée à un portique, hauteur 5 m ; fosse de réception */
+    solP(t,o,-2.2,2.2,-W,W,0.03,PC.sable);
+    [-1.5,1.5].forEach(function(v){ montantP(t,o,0,v,5.08,0.075,PC.gris); });
+    tube8(t,o,0,-1.58,5.0,0,1.58,5.0,0.075,PC.gris);
+    /* l'échelle passe par-dessus la traverse : un pan de chaque côté */
+    [-0.24,0.24].forEach(function(v){ tube8(t,o,-0.09,v,4.95,0,v,5.09,0.016,PC.corde); tube8(t,o,0,v,5.09,0.09,v,4.95,0.016,PC.corde); });
     [-1,1].forEach(function(s){
-      for(var k=0;k<6;k++){ var v=-1.25+k*0.5; tubeP(t,o,0,v,5.05,s*1.15,v,0.03,0.018,PC.corde); }
-      for(var h=0.4;h<4.9;h+=0.45){ var uu=s*1.15*(1-h/5.05); tubeP(t,o,uu,-1.25,h,uu,1.25,h,0.016,PC.corde); }
+      [-0.24,0.24].forEach(function(v){ tube8(t,o,s*0.09,v,4.95,s*0.7,v,0.05,0.016,PC.corde); });
+      for(var h=0.35;h<4.8;h+=0.4){ var uu=s*(0.09+0.61*(1-h/4.95)); tube8(t,o,uu,-0.24,h,uu,0.24,h,0.02,PC.bois); }
     });
   },
-  2:function(t,o){ /* poutres jumelées 1 m et 1,40 m, à 0,80 m */
-    [[-0.4,1.0],[0.4,1.4]].forEach(function(p){
-      boiteP(t,o,p[0]-0.08,p[0]+0.08,-W,W,p[1]-0.16,p[1],PC.bois);
-      poteauP(t,o,p[0],-W-0.08,p[1]); poteauP(t,o,p[0],W+0.08,p[1]);
+  2:function(t,o){ /* poutres jumelées : 1 m puis 1,40 m, distantes de 0,80 m */
+    arceauP(t,o,-0.4,-W,W,1.0,0.05,PC.blanc);
+    arceauP(t,o,0.4,-W,W,1.4,0.05,PC.blanc);
+  },
+  3:function(t,o){ /* réseau à enjamber : six fils à 0,60 m, à 2 m les uns des autres */
+    for(var k=0;k<6;k++){
+      var u=-5+k*2;
+      [-W,W].forEach(function(v){ tube8(t,o,u,v,-0.1,u,v,0.72,0.03,PC.blanc); });
+      tubeP(t,o,u,-W,0.6,u,W,0.6,0.008,PC.fil);
+    }
+  },
+  4:function(t,o){ /* réseau à franchir en rampant : fils croisés à 0,50 m sur 20 m, au-dessus d'une dalle */
+    solP(t,o,-10.3,10.3,-W-0.15,W+0.15,0.03,PC.betonC);
+    for(var u=-10;u<=10.01;u+=2.5){
+      [-W,W].forEach(function(v){ tube8(t,o,u,v,-0.1,u,v,0.58,0.03,PC.blanc); });
+      tubeP(t,o,u,-W,0.5,u,W,0.5,0.007,PC.fil);
+      if(u<9.99){ tubeP(t,o,u,-W,0.5,u+2.5,W,0.5,0.007,PC.fil); tubeP(t,o,u,W,0.5,u+2.5,-W,0.5,0.007,PC.fil); }
+    }
+    [-W,W].forEach(function(v){ tubeP(t,o,-10,v,0.5,10,v,0.5,0.007,PC.fil); });
+  },
+  5:function(t,o){ /* gué : bassin de 7 m bordé de béton ; les cinq plots sont dans le creux */
+    bordP(t,o,-3.5,3.5,-1.1,1.1,0.1,PC.betonP,0.18);
+  },
+  6:function(t,o){ /* espalier : barres à 0,80, 1,60 et 2,30 m entre deux montants haubanés */
+    [-W,W].forEach(function(v){
+      tube8(t,o,0,v,-0.1,0,v,2.5,0.065,PC.blanc);
+      boiteP(t,o,-0.1,0.1,v-0.1,v+0.1,2.5,2.56,PC.blanc);
+      [-1.3,1.3].forEach(function(u){ tubeP(t,o,0,v,2.25,u,v,0.0,0.008,PC.fil); boiteP(t,o,u-0.12,u+0.12,v-0.12,v+0.12,-0.05,0.08,PC.betonP); });
+    });
+    [0.8,1.6,2.3].forEach(function(h){ tube8(t,o,0,-W,h,0,W,h,0.042,PC.blanc); });
+  },
+  7:function(t,o){ /* poutre d'équilibre : plan incliné, puis rondin de 8,50 m dont le dessus est à 1 m */
+    quadP(t,o,[[-7.0,-0.17,0.03],[-4.25,-0.17,0.97],[-4.25,0.17,0.97],[-7.0,0.17,0.03]],PC.planche);
+    for(var k=1;k<8;k++){ var f=k/8, uk=-7.0+2.75*f, hk=0.03+0.94*f; boiteP(t,o,uk-0.025,uk+0.025,-0.16,0.16,hk,hk+0.035,PC.boisS); }
+    tube8(t,o,-5.6,0,-0.1,-5.6,0,0.5,0.04,PC.blanc);
+    var a=PS(o,-4.25,0,0.89), b=PS(o,4.25,0,0.89);
+    tube(t,a[0],a[1],a[2],b[0],b[1],b[2],0.11,0.11,10,PC.rondin,true,true);
+    for(var u=-4;u<=4.01;u+=2){
+      tube8(t,o,u,-0.13,-0.1,u,-0.13,0.86,0.035,PC.blanc); tube8(t,o,u,0.13,-0.1,u,0.13,0.86,0.035,PC.blanc);
+      tube8(t,o,u,-0.13,0.77,u,0.13,0.77,0.035,PC.blanc);
+    }
+  },
+  8:function(t,o){ /* rail vertical : échelle de 5 m dans un portique, fosse de réception */
+    solP(t,o,-2.2,2.2,-W,W,0.03,PC.sable);
+    [-1.4,1.4].forEach(function(v){ montantP(t,o,0,v,5.05,0.07,PC.blanc); });
+    tube8(t,o,0,-1.47,5.0,0,1.47,5.0,0.07,PC.blanc);
+    [-0.3,0.3].forEach(function(v){ tube8(t,o,0,v,-0.1,0,v,5.0,0.05,PC.blanc); });
+    for(var h=0.45;h<4.9;h+=0.5) tube8(t,o,0,-0.3,h,0,0.3,h,0.03,PC.blanc);
+  },
+  9:function(t,o){ /* poutres dessus-dessous : 1,20, 0,70, 1,20 et 0,70 m, à 2 m les unes des autres */
+    [[-3,1.2],[-1,0.7],[1,1.2],[3,0.7]].forEach(function(p){ arceauP(t,o,p[0],-W,W,p[1],0.05,PC.blanc); });
+  },
+  10:function(t,o){ /* table irlandaise : planche de 0,45 m dont le dessus est à 2 m, sur tréteaux */
+    boiteP(t,o,-0.225,0.225,-W,W,1.94,2.0,PC.planche);
+    [-W+0.15,W-0.15].forEach(function(v){
+      tube8(t,o,-0.7,v,-0.1,-0.17,v,1.93,0.045,PC.blanc);
+      tube8(t,o,0.7,v,-0.1,0.17,v,1.93,0.045,PC.blanc);
+      tube8(t,o,-0.19,v,1.91,0.19,v,1.91,0.045,PC.blanc);
+      tube8(t,o,-0.53,v,0.6,0.53,v,0.6,0.035,PC.blanc);
     });
   },
-  3:function(t,o){ /* réseau à enjamber : 6 fils à 0,60 m, tous les 2 m */
-    for(var k=0;k<6;k++){ var u=-4.5+k*1.8; poteauP(t,o,u,-W,0.7); poteauP(t,o,u,W,0.7); tubeP(t,o,u,-W,0.6,u,W,0.6,0.012,PC.fil); }
+  11:function(t,o){ /* poutre horizontale de 0,80 m ; le sol de réception est 0,25 m plus bas (creux) */
+    arceauP(t,o,0,-W,W,0.8,0.05,PC.blanc);
   },
-  4:function(t,o){ /* réseau à franchir en rampant : 20 m sous fils à 0,50 m */
-    solP(t,o,-10.5,10.5,-W-0.2,W+0.2,0.03,PC.sable);
-    for(var u=-10;u<=10.01;u+=2.5){ poteauP(t,o,u,-W,0.6); poteauP(t,o,u,W,0.6); tubeP(t,o,u,-W,0.5,u,W,0.5,0.01,PC.fil); }
-    for(var v=-W;v<=W+0.01;v+=0.8) tubeP(t,o,-10,v,0.5,10,v,0.5,0.01,PC.fil);
+  12:function(t,o){ /* fossé : coupure de 0,50 m qui remonte au sol par un plan incliné de 2,50 m (creux) */
+    bordP(t,o,-1.25,1.25,-W,W,0.05,PC.betonP,0.15);
   },
-  5:function(t,o){ /* gué : 5 plots irréguliers sur 7 m */
-    [[-3.2,0.35],[-1.7,-0.4],[0,0.3],[1.6,-0.35],[3.3,0.25]].forEach(function(p){
-      var a=PS(o,p[0],p[1],0);
-      tube(t,a[0],a[1]-0.1,a[2],a[0],a[1]+0.15,a[2],0.17,0.17,8,PC.beton,false,true);
+  13:function(t,o){ /* banquette et fossé : butte de 1 m, paroi verticale, marche de 0,50 m au sol, fossé de 0,50 m (creux) */
+    quadP(t,o,[[-4.6,-W,0.02],[-0.6,-W,1.0],[-0.6,W,1.0],[-4.6,W,0.02]],PC.terre);
+    [-W,W].forEach(function(v){ quadP(t,o,[[-4.6,v,0],[-0.6,v,1.0],[-0.6,v,0],[-0.6,v,0]],PC.terre); });
+    boiteP(t,o,-0.6,0,-W,W,-0.05,1.0,PC.betonP);
+  },
+  14:function(t,o){ /* petit mur : 1 m */
+    boiteP(t,o,-0.15,0.15,-W,W,-0.05,1.0,PC.betonP);
+  },
+  15:function(t,o){ /* fossé, banquette, fossé (8,80 m) : butte de 1,50 m à parois inclinées entre deux fossés de 0,70 m (creux) */
+    var a=2.9, c=0.35;
+    quadP(t,o,[[-a,-W,0.02],[-c,-W,1.5],[-c,W,1.5],[-a,W,0.02]],PC.terre);
+    quadP(t,o,[[-c,-W,1.5],[c,-W,1.5],[c,W,1.5],[-c,W,1.5]],PC.terre);
+    quadP(t,o,[[c,-W,1.5],[a,-W,0.02],[a,W,0.02],[c,W,1.5]],PC.terre);
+    [-W,W].forEach(function(v){ quadP(t,o,[[-a,v,0],[-c,v,1.5],[c,v,1.5],[a,v,0]],PC.terre); });
+  },
+  16:function(t,o){ /* mur d'assaut : parois lisses, 2 m de haut, 0,40 m d'épaisseur */
+    boiteP(t,o,-0.2,0.2,-W,W,-0.05,2.0,PC.betonP);
+  },
+  17:function(t,o){ /* fosse : 2,20 m de profondeur, 4,30 m de large, sol mou sur 2 m puis dur (creux) */
+    bordP(t,o,-2.15,2.15,-W,W,0.1,PC.betonP,0.2);
+  },
+  18:function(t,o){ /* mur d'escalade : gradins jusqu'à 4 m entre deux arêtes, paroi opposée verticale à rainures */
+    var n=8, pm=0.5, u0=-n*pm, f=0.3, j=0.25, k;
+    for(k=0;k<n;k++){
+      var hk=(k+1)*0.5;
+      boiteP(t,o,u0+k*pm,f,-W+j,W-j,-0.05,hk,PC.betonP);
+      boiteP(t,o,u0+k*pm,u0+(k+1)*pm,-W,-W+j,-0.05,Math.min(4,hk+0.5),PC.betonP);
+      boiteP(t,o,u0+k*pm,u0+(k+1)*pm,W-j,W,-0.05,Math.min(4,hk+0.5),PC.betonP);
+    }
+    boiteP(t,o,0,f,-W,W,-0.05,4.0,PC.betonP);
+    /* la paroi verticale : piliers séparés par des rainures de 12 cm */
+    var nb=5, g=0.12, lp=(2*W-(nb-1)*g)/nb;
+    for(k=0;k<nb;k++){ var v0=-W+k*(lp+g); boiteP(t,o,f,f+0.15,v0,v0+lp,-0.05,4.0,PC.betonP); }
+  },
+  19:function(t,o){ /* chicane : main courante de 1 m, couloir en zigzag sur 8 m x 6 m */
+    var L=4, V=3, r=0.04, col=PC.blanc, u;
+    [-V,V].forEach(function(v){
+      tube8(t,o,-L,v,1.0,L,v,1.0,r,col);
+      for(u=-L;u<=L+0.01;u+=2) tube8(t,o,u,v,-0.1,u,v,1.0,r,col);
     });
-    solP(t,o,-3.8,3.8,-1.1,1.1,0.02,teinte(0x3d4a52));
-  },
-  6:function(t,o){ /* espalier : barres à 0,80, 1,60 et 2,30 m */
-    [-W,W].forEach(function(v){ tubeP(t,o,0,v,-0.1,0,v,2.45,0.08,PC.metal); });
-    [0.8,1.6,2.3].forEach(function(h){ tubeP(t,o,0,-W,h,0,W,h,0.05,PC.metal); });
-  },
-  7:function(t,o){ /* poutre d'équilibre : plan incliné puis poutre de 8,50 m à 1 m */
-    quadP(t,o,[[-7.4,-0.15,0.02],[-4.25,-0.15,1],[-4.25,0.15,1],[-7.4,0.15,0.02]],PC.bois);
-    boiteP(t,o,-4.25,4.25,-0.1,0.1,0.88,1.0,PC.bois);
-    for(var u=-4;u<=4.01;u+=2) boiteP(t,o,u-0.08,u+0.08,-0.08,0.08,-0.1,0.9,PC.boisS);
-  },
-  8:function(t,o){ /* échelle de rails : double échelle métallique de 5 m */
-    [-1,1].forEach(function(s){
-      [-0.9,0.9].forEach(function(v){ tubeP(t,o,s*1.3,v,0,s*0.12,v,5.05,0.06,PC.metal); });
-      for(var h=0.5;h<5;h+=0.5){ var uu=s*(1.3-(1.18*h/5.05)); tubeP(t,o,uu,-0.9,h,uu,0.9,h,0.035,PC.metal); }
-    });
-    tubeP(t,o,0,-1,5.05,0,1,5.05,0.06,PC.metal);
-  },
-  9:function(t,o){ /* poutres dessus-dessous : 1,20 / 0,70 / 1,20 / 0,70 m */
-    [[-2.25,1.2],[-0.75,0.7],[0.75,1.2],[2.25,0.7]].forEach(function(p){
-      boiteP(t,o,p[0]-0.08,p[0]+0.08,-W,W,p[1]-0.15,p[1],PC.bois);
-      poteauP(t,o,p[0],-W-0.08,p[1]); poteauP(t,o,p[0],W+0.08,p[1]);
+    [-3.2,-1.6,0,1.6,3.2].forEach(function(uc,k){
+      var a=(k%2) ? -V+1.2 : -V, b=(k%2) ? V : V-1.2;
+      tube8(t,o,uc,a,1.0,uc,b,1.0,r,col);
+      tube8(t,o,uc,a,-0.1,uc,a,1.0,r,col); tube8(t,o,uc,b,-0.1,uc,b,1.0,r,col);
     });
   },
-  10:function(t,o){ /* table irlandaise : planche de 0,45 m à 2 m */
-    boiteP(t,o,-0.22,0.23,-W,W,1.9,2.0,PC.bois);
-    [-W-0.08,W+0.08].forEach(function(v){ poteauP(t,o,0,v,2.0); });
-    boiteP(t,o,-0.05,0.05,-W,W,1.0,1.08,PC.boisS);
-  },
-  11:function(t,o){ /* poutre horizontale à 0,80 m */
-    boiteP(t,o,-0.08,0.08,-W,W,0.66,0.8,PC.bois);
-    poteauP(t,o,0,-W-0.08,0.8); poteauP(t,o,0,W+0.08,0.8);
-    solP(t,o,0.3,1.3,-W,W,0.02,PC.sable);
-  },
-  12:function(t,o){ /* fossé de 0,50 m puis plan incliné de 2,50 m */
-    trouP(t,o,-1.5,0,-W,W,0.08);
-    quadP(t,o,[[0.6,-W,0.02],[3.1,-W,0.5],[3.1,W,0.5],[0.6,W,0.02]],PC.bois);
-    boiteP(t,o,3.1,3.3,-W,W,-0.05,0.5,PC.boisS);
-  },
-  13:function(t,o){ /* banquette (plan incliné de 1 m) et fossé */
-    quadP(t,o,[[-2.4,-W,0.02],[-0.4,-W,1.0],[-0.4,W,1.0],[-2.4,W,0.02]],PC.terre);
-    boiteP(t,o,-0.4,0.2,-W,W,-0.05,1.0,PC.terre);
-    trouP(t,o,0.6,1.4,-W,W,0.08);
-  },
-  14:function(t,o){ boiteP(t,o,-0.15,0.15,-W,W,-0.05,1.0,PC.beton); },
-  15:function(t,o){ /* fossé, banquette de 1,50 m, fossé */
-    trouP(t,o,-2.4,-1.7,-W,W,0.06);
-    quadP(t,o,[[-1.5,-W,0.02],[0,-W,0.9],[0,W,0.9],[-1.5,W,0.02]],PC.terre);
-    quadP(t,o,[[0,-W,0.9],[1.5,-W,0.02],[1.5,W,0.02],[0,W,0.9]],PC.terre);
-    trouP(t,o,1.7,2.4,-W,W,0.06);
-  },
-  16:function(t,o){ /* mur d'assaut : 2 m, 0,40 m d'épaisseur, parois lisses */
-    boiteP(t,o,-0.2,0.2,-W,W,-0.05,2.0,teinte(0x7a5c3d));
-    boiteP(t,o,-0.24,0.24,-W-0.04,W+0.04,1.98,2.06,PC.boisS);
-  },
-  17:function(t,o){ /* fosse : 2,20 m de profondeur, 4,30 m de large */
-    trouP(t,o,-2.15,2.15,-W,W,0.3);
-    for(var h=-1.9;h<0;h+=0.45) boiteP(t,o,-2.13,-2.03,-0.3,0.3,h,h+0.06,PC.metal);
-  },
-  18:function(t,o){ /* mur d'escalade (girafe) : 4 m, plan d'appui et marches */
-    boiteP(t,o,-0.12,0.12,-W,W,-0.05,4.0,teinte(0x7a5c3d));
-    for(var h=0.9;h<4;h+=0.9) boiteP(t,o,-0.4,-0.12,-W,W,h,h+0.07,PC.boisS);
-    boiteP(t,o,0.12,1.4,-W,W,3.9,4.0,PC.bois);
-    for(var k=1;k<=4;k++){ var h2=4-k*0.95, u=1.4+k*0.7; boiteP(t,o,u-0.7,u,-W,W,h2-0.08,h2,PC.bois); poteauP(t,o,u-0.1,-W,h2); poteauP(t,o,u-0.1,W,h2); }
-    [-W,W].forEach(function(v){ poteauP(t,o,1.35,v,4.0); });
-  },
-  19:function(t,o){ /* chicane : murets de 1 m en quinconce */
-    for(var k=0;k<4;k++){ var u=-2.25+k*1.5, v0=(k%2)?-0.3:-W, v1=(k%2)?W:0.3; boiteP(t,o,u-0.1,u+0.1,v0,v1,-0.05,1.0,PC.beton); }
-  },
-  20:function(t,o){ /* tranchées successives bordées de sacs */
-    [-3,0,3].forEach(function(u){
-      trouP(t,o,u-0.45,u+0.45,-W,W,0.05);
-      for(var v=-W;v<W;v+=0.55){ boiteP(t,o,u-0.8,u-0.55,v,v+0.5,0,0.18,PC.sac); boiteP(t,o,u+0.55,u+0.8,v,v+0.5,0,0.18,PC.sac); }
-    });
+  20:function(t,o){ /* tranchées successives (12,80 m) : 0,85 m, 1,10 m puis 0,85 m de profondeur (creux) */
+    [[-6.4,-2.7],[-2.0,2.0],[2.7,6.4]].forEach(function(p){ bordP(t,o,p[0],p[1],-W,W,0.25,PC.betonP,0.2); });
   }
 };
 
@@ -12253,15 +12310,11 @@ function dirDepuisAz(az){ var a=az*PI/180; return {ux:Math.sin(a), uz:-Math.cos(
 function construireObstacle(o){
   var t=new Tas(8192), loc={x:0, z:0, y:0, ux:1, uz:0, vx:0, vz:1};
   try{ PISTE_OBS[o.n](t,loc); }catch(e){ console.error('Obstacle '+o.n,e); }
-  var pp=PS(loc,-3.2,-W-0.9,0);
-  tube(t,pp[0],-0.1,pp[2],pp[0],1.7,pp[2],0.04,0.04,5,PC.metal,false,true);
   if(!MAT.piste) MAT.piste=new THREE.MeshStandardMaterial({vertexColors:true, roughness:0.86, metalness:0.05, side:THREE.DoubleSide});
   var g=new THREE.Group(), m=new THREE.Mesh(t.geo(),MAT.piste);
   m.castShadow=true; m.receiveShadow=true;
   g.add(m);
-  var e=etiquette(o.n+' · '+o.nom,'rgba(30,22,6,0.92)','#F2B33D','#fff0c8',0,0.62);
-  e.position.set(pp[0],2.05,pp[2]);
-  g.add(e);
+  /* plus d'étiquette au nom de l'obstacle dans la 3D (demande du 10 déc. 2026) */
   /* zone de clic invisible, plus facile à attraper que des fils fins */
   m.geometry.computeBoundingBox();
   var bb=m.geometry.boundingBox, sz=bb.getSize(new THREE.Vector3()), ct=bb.getCenter(new THREE.Vector3());
@@ -19958,12 +20011,15 @@ basculerNuit=function(){ var r=_nuitAmb.apply(this,arguments); majBoutonMoment()
    le chemin de se peindre par-dessus. Le chemin est coupé à leur passage.
    Repère local de l'obstacle : u dans le sens de course, v en travers. */
 var PISTE_CREUX={
-  5:[{u0:-3.8, u1:3.8, v0:-1.1, v1:1.1, prof:0.5, eau:0.12, bord:0.28, gue:true}],
-  12:[{u0:-1.5, u1:0, v0:-W, v1:W, prof:0.5, bord:0.08}],
-  13:[{u0:0.6, u1:1.4, v0:-W, v1:W, prof:0.6, bord:0.08}],
-  15:[{u0:-2.4, u1:-1.7, v0:-W, v1:W, prof:0.5, bord:0.06},{u0:1.7, u1:2.4, v0:-W, v1:W, prof:0.5, bord:0.06}],
-  17:[{u0:-2.15, u1:2.15, v0:-W, v1:W, prof:2.2, bord:0.3, beton:true}],
-  20:[{u0:-3.45, u1:-2.55, v0:-W, v1:W, prof:0.8, bord:0.05},{u0:-0.45, u1:0.45, v0:-W, v1:W, prof:0.8, bord:0.05},{u0:2.55, u1:3.45, v0:-W, v1:W, prof:0.8, bord:0.05}]
+  5:[{u0:-3.5, u1:3.5, v0:-1.1, v1:1.1, prof:0.3, eau:0.24, bord:0.1, beton:true, gue:true}],
+  11:[{u0:0.35, u1:3.35, v0:-W, v1:W, prof:0.25, bord:0.04, rampe:true}],
+  12:[{u0:-1.25, u1:1.25, v0:-W, v1:W, prof:0.5, bord:0.05, rampe:true, beton:true}],
+  13:[{u0:0.5, u1:1.7, v0:-W, v1:W, prof:0.5, bord:0.04, beton:true}],
+  15:[{u0:-4.4, u1:-2.9, v0:-W, v1:W, prof:0.7, bord:0.04},{u0:2.9, u1:4.4, v0:-W, v1:W, prof:0.7, bord:0.04}],
+  17:[{u0:-2.15, u1:2.15, v0:-W, v1:W, prof:2.2, bord:0.1, beton:true, sable:2}],
+  20:[{u0:-6.4, u1:-2.7, v0:-W, v1:W, prof:0.85, bord:0.25, beton:true, redans:true},
+      {u0:-2.0, u1:2.0, v0:-W, v1:W, prof:1.1, bord:0.25, beton:true, redans:true, marche:[0.5,0.55]},
+      {u0:2.7, u1:6.4, v0:-W, v1:W, prof:0.85, bord:0.25, beton:true, redans:true}]
 };
 /* le trou n'a plus de fond peint au ras du sol : seulement son rebord */
 trouP=function(t,o,u0,u1,v0,v1,rebord){
@@ -19971,8 +20027,6 @@ trouP=function(t,o,u0,u1,v0,v1,rebord){
   boiteP(t,o,u0-e,u0,v0-e,v1+e,-0.05,h,cr); boiteP(t,o,u1,u1+e,v0-e,v1+e,-0.05,h,cr);
   boiteP(t,o,u0,u1,v0-e,v0,-0.05,h,cr); boiteP(t,o,u0,u1,v1,v1+e,-0.05,h,cr);
 };
-/* le gué : un bassin bordé de pierre, les plots sont posés dans le creux */
-PISTE_OBS[5]=function(t,o){ trouP(t,o,-3.8,3.8,-1.1,1.1,0.28); };
 var CREUX={mats:null};
 function matsCreux(){
   if(CREUX.mats) return CREUX.mats;
@@ -19983,53 +20037,103 @@ function matsCreux(){
   parois.name='creux de la piste'; eau.name='eau du gué'; masque.name='couvercle des creux';
   return (CREUX.mats={parois:parois, eau:eau, masque:masque});
 }
-function construireCreux(n){
+/* rampe : le fond remonte au niveau du sol en u1 (fossé, dénivellation) ;
+   sable : longueur de sol mou au fond depuis u0 ; redans : contreforts
+   alternés le long des parois ; marche : [largeur, hauteur] au pied de la
+   paroi de sortie ; gue : eau et plots de 0,15 m */
+function construireCreux(n,hz){
   var L=PISTE_CREUX[n];
   if(!L) return null;
-  var M=matsCreux(), grp=new THREE.Group(), t=new Tas(4096), loc={x:0, z:0, y:0, ux:1, uz:0, vx:0, vz:1};
-  var terre=teinte(0x4a3a2b), terreF=teinte(0x3a2d22), beton=teinte(0x9a968e), betonF=teinte(0x7d7a73), pierre=teinte(0x8f8a80);
+  /* hz(u,v) : hauteur du sol au point (u,v) par rapport au pied de l'obstacle.
+     Le bord du creux suit le relief : là où le sol monte de 10 ou 15 cm sur
+     la longueur du trou, il recouvrait une partie du creux. */
+  hz=hz||function(){ return 0; };
+  var M=matsCreux(), grp=new THREE.Group(), t=new Tas(8192), tm=new Tas(1024), loc={x:0, z:0, y:0, ux:1, uz:0, vx:0, vz:1};
+  var terre=teinte(0x4a3a2b), terreF=teinte(0x3a2d22), beton=teinte(0x86827b), betonF=teinte(0x6f6c66), sable=teinte(0xb39b6e);
   var eaux=[];
   L.forEach(function(c){
-    var mur=c.beton?beton:terre, fond=c.beton?betonF:terreF, y0=-c.prof, y1=0.02;
-    /* quatre parois tournées vers l'intérieur, et le fond */
-    quadP(t,loc,[[c.u0,c.v0,y0],[c.u1,c.v0,y0],[c.u1,c.v0,y1],[c.u0,c.v0,y1]],mur);
-    quadP(t,loc,[[c.u0,c.v1,y0],[c.u1,c.v1,y0],[c.u1,c.v1,y1],[c.u0,c.v1,y1]],mur);
-    quadP(t,loc,[[c.u0,c.v0,y0],[c.u0,c.v1,y0],[c.u0,c.v1,y1],[c.u0,c.v0,y1]],mur);
-    quadP(t,loc,[[c.u1,c.v0,y0],[c.u1,c.v1,y0],[c.u1,c.v1,y1],[c.u1,c.v0,y1]],mur);
-    solP(t,loc,c.u0,c.u1,c.v0,c.v1,y0,fond);
-    if(c.beton){
-      /* la fosse : joints de banches et échelons scellés dans la paroi d'entrée */
-      for(var h=y0+0.5;h<0;h+=0.5) boiteP(t,loc,c.u0,c.u1,c.v0,c.v0+0.02,h-0.01,h+0.01,betonF);
-      for(var h2=-1.9;h2<0;h2+=0.45) boiteP(t,loc,c.u0+0.02,c.u0+0.12,-0.3,0.3,h2,h2+0.06,PC.metal);
+    var mur=c.beton?beton:terre, fond=c.beton?betonF:terreF;
+    var nu=Math.max(1,Math.ceil((c.u1-c.u0)/1.0)), nv=Math.max(1,Math.ceil((c.v1-c.v0)/1.0));
+    var ym=(hz(c.u0,c.v0)+hz(c.u1,c.v0)+hz(c.u1,c.v1)+hz(c.u0,c.v1))/4, y0=ym-c.prof;
+    /* le plan incliné s'arrête 10 cm sous le sol : au ras du sol, le revêtement se battait avec le fond */
+    var dr=Math.min(0.1,c.prof*0.4);
+    function bas(u,v){
+      if(!c.rampe) return y0;
+      var f=(u-c.u0)/(c.u1-c.u0);
+      return hz(u,v)-(c.prof*(1-f)+dr*f);
     }
+    function haut(u,v){ return hz(u,v)+0.02; }
+    function paroi(ua,va,ub,vb,k){
+      for(var i=0;i<k;i++){
+        var a=i/k, b=(i+1)/k, p1=ua+(ub-ua)*a, q1=va+(vb-va)*a, p2=ua+(ub-ua)*b, q2=va+(vb-va)*b;
+        quadP(t,loc,[[p1,q1,bas(p1,q1)],[p2,q2,bas(p2,q2)],[p2,q2,haut(p2,q2)],[p1,q1,haut(p1,q1)]],mur);
+      }
+    }
+    paroi(c.u0,c.v0,c.u1,c.v0,nu); paroi(c.u0,c.v1,c.u1,c.v1,nu);
+    paroi(c.u0,c.v0,c.u0,c.v1,nv); paroi(c.u1,c.v0,c.u1,c.v1,nv);
+    /* le fond */
+    if(c.sable){
+      var us=Math.min(c.u1,c.u0+c.sable);
+      solP(t,loc,c.u0,us,c.v0,c.v1,y0+0.01,sable);
+      if(us<c.u1) solP(t,loc,us,c.u1,c.v0,c.v1,y0,fond);
+    }
+    else if(!c.rampe) solP(t,loc,c.u0,c.u1,c.v0,c.v1,y0,fond);
+    else for(var a=0;a<nu;a++) for(var b=0;b<nv;b++){
+      var ua=c.u0+(c.u1-c.u0)*a/nu, ub=c.u0+(c.u1-c.u0)*(a+1)/nu, va=c.v0+(c.v1-c.v0)*b/nv, vb=c.v0+(c.v1-c.v0)*(b+1)/nv;
+      quadP(t,loc,[[ua,va,bas(ua,va)],[ub,va,bas(ub,va)],[ub,vb,bas(ub,vb)],[ua,vb,bas(ua,vb)]],fond);
+    }
+    /* la fosse : joints de banches */
+    if(c.beton && !c.rampe && c.prof>=2) for(var h=y0+0.5;h<ym;h+=0.5) boiteP(t,loc,c.u0,c.u1,c.v0,c.v0+0.02,h-0.01,h+0.01,betonF);
+    if(c.redans){
+      for(var u=c.u0+0.35, k=0; u+0.6<=c.u1-0.2; u+=1.2, k++){
+        var vr=(k%2) ? c.v1-0.35 : c.v0;
+        boiteP(t,loc,u,u+0.6,vr,vr+0.35,y0,hz(u+0.3,vr+0.17),beton);
+      }
+    }
+    if(c.marche) boiteP(t,loc,c.u1-c.marche[0],c.u1,c.v0,c.v1,y0,y0+c.marche[1],beton);
     if(c.gue){
-      [[-3.2,0.35],[-1.7,-0.4],[0,0.3],[1.6,-0.35],[3.3,0.25]].forEach(function(p){
-        tube(t,p[0],y0,p[1],p[0],0.3,p[1],0.19,0.17,9,pierre,false,true);
+      /* cinq plots de 0,15 m de haut et de diamètre, à intervalles irréguliers sur 7 m */
+      [[-2.9,0.35],[-1.55,-0.3],[-0.1,0.25],[1.35,-0.35],[2.85,0.2]].forEach(function(p){
+        tube(t,p[0],y0,p[1],p[0],y0+0.15,p[1],0.075,0.075,10,beton,false,true);
       });
-      eaux.push(c);
+      eaux.push({c:c, y:y0+c.prof-c.eau});
+    }
+    /* le couvercle : juste au-dessus du sol (ou sous le haut du rebord), suit le relief */
+    for(var a2=0;a2<nu;a2++) for(var b2=0;b2<nv;b2++){
+      var u1=c.u0+(c.u1-c.u0)*a2/nu, u2=c.u0+(c.u1-c.u0)*(a2+1)/nu, v1=c.v0+(c.v1-c.v0)*b2/nv, v2=c.v0+(c.v1-c.v0)*(b2+1)/nv;
+      var hm=function(u,v){ return Math.max(hz(u,v)+0.04,c.bord-0.03); };
+      quadP(tm,loc,[[u1,v1,hm(u1,v1)],[u2,v1,hm(u2,v1)],[u2,v2,hm(u2,v2)],[u1,v2,hm(u1,v2)]],fond);
     }
   });
   var mp=new THREE.Mesh(t.geo(),M.parois); mp.renderOrder=-3; mp.receiveShadow=true;
   grp.add(mp);
-  eaux.forEach(function(c){
-    var g=new THREE.PlaneGeometry(c.u1-c.u0,c.v1-c.v0); g.rotateX(-PI/2);
-    var me=new THREE.Mesh(g,M.eau); me.position.set((c.u0+c.u1)/2,-c.eau,(c.v0+c.v1)/2); me.renderOrder=-3;
+  eaux.forEach(function(e){
+    var c=e.c, g=new THREE.PlaneGeometry(c.u1-c.u0,c.v1-c.v0); g.rotateX(-PI/2);
+    var me=new THREE.Mesh(g,M.eau); me.position.set((c.u0+c.u1)/2,e.y,(c.v0+c.v1)/2); me.renderOrder=-3;
     grp.add(me);
   });
-  /* les couvercles : juste sous le haut du rebord */
-  L.forEach(function(c){
-    var g=new THREE.PlaneGeometry(c.u1-c.u0,c.v1-c.v0); g.rotateX(-PI/2);
-    var mm=new THREE.Mesh(g,M.masque); mm.position.set((c.u0+c.u1)/2,Math.max(0.04,c.bord-0.03),(c.v0+c.v1)/2);
-    mm.renderOrder=-2; mm.castShadow=false; mm.receiveShadow=false;
-    grp.add(mm);
-  });
+  var mm=new THREE.Mesh(tm.geo(),M.masque);
+  mm.renderOrder=-2; mm.castShadow=false; mm.receiveShadow=false;
+  grp.add(mm);
   return grp;
 }
 var _construireObsCreux=construireObstacle;
-construireObstacle=function(o){
-  var g=_construireObsCreux(o);
-  try{ var c=construireCreux(o.n); if(c) g.add(c); }catch(e){ console.warn('creux '+o.n,e); }
-  return g;
+construireObstacle=function(o){ return _construireObsCreux(o); };
+/* le creux est refait à chaque déplacement de l'obstacle, pour suivre le relief du nouvel endroit */
+function hzObstacle(o){
+  var x=pX(o.lo), z=pZ(o.la), d=dirDepuisAz(o.az), y=hauteur(x,z);
+  return function(u,v){ return hauteur(x+u*d.ux-v*d.uz, z+u*d.uz+v*d.ux)-y; };
+}
+var _placerObsCreux=placerObstacle;
+placerObstacle=function(g,o){
+  _placerObsCreux(g,o);
+  if(!PISTE_CREUX[o.n]) return;
+  var cle=o.lo+','+o.la+','+o.az;
+  if(g.userData.cleCreux===cle) return;
+  if(g.userData.creux){ g.remove(g.userData.creux); g.userData.creux.traverse(function(m){ if(m.geometry) m.geometry.dispose(); }); }
+  var c=null;
+  try{ c=construireCreux(o.n,hzObstacle(o)); if(c) g.add(c); }catch(e){ console.warn('creux '+o.n,e); }
+  g.userData.creux=c; g.userData.cleCreux=cle;
 };
 /* le chemin de graviers s'interrompt au droit de chaque creux */
 cheminGraviers=function(L){
