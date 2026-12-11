@@ -6106,7 +6106,7 @@ function etapeArbresReels(){
     var r=alea(Math.round(a[0]*7),Math.round(a[1]*7)), r2=alea(Math.round(a[1]*11),Math.round(a[0]*11));
     /* loin du parcours, on éclaircit : 6 arbres sur 10 */
     if(r>0.6 && !a[3] && !arbresPartout42() && (!TRACE.length || surLeParcours(a[0],a[1]).ecart>30)) continue;
-    var conif=(a[2]===0 && r2>0.8);
+    var conif=(a[2]===0 && r2>seuilConif58(a[0],a[1]));
     var vi=conif?4:Math.floor(r*3.999);
     var hc=a[3]||(conif?(11+r*6):(a[2]===2?4+r*2:(9+r*7)));
     L.push({x:a[0], z:a[1], y:hauteur(a[0],a[1])-0.08, rot:r2*6.283, hc:hc, v:vi});
@@ -34255,4 +34255,97 @@ brancherInterface=function(){
 };
 })();
 /* </s55> */
+/* <s58> */
+/* ---------------- rendu plus photographique (11 déc. 2026, d'après deux visuels de Nicolas) ----------------
+   - herbe : vert franc au lieu du vert olive (la désaturation des sols ne touche plus que les surfaces dures),
+     bandes de tonte dans l'axe de la piste d'obstacles sur les pelouses du camp, autour de la zone de départ ;
+   - bords des sols : béton, terre, gravier et enrobé tranchés net sur l'herbe (seuil à mi-masque, adouci
+     sur un pixel d'écran) au lieu d'un fondu de plusieurs mètres ;
+   - lumière d'été : soleil un peu plus fort et plus chaud ;
+   - arbres : pas de conifère autour de la zone (des feuillus ronds, comme sur place), feuillage plus fourni.
+   Valable pour tous les projets. */
+var S58={
+  dep:[46.416717,-0.221429],           /* départ de la marche course : centre des pelouses tondues */
+  axe:[[46.416680,-0.221994],[46.416096,-0.220455]],   /* bande de béton de la piste : sens de la tonte */
+  sat:0.85, teinte:'0.50,0.75,0.36',   /* herbe : saturation gardée, puis teinte appliquée */
+  bande:4.0, amp:0.07, r0:110, r1:170, /* tonte : largeur d'un passage (m), contraste, rayon où elle s'efface */
+  vue0:70, vue1:190,                   /* et de loin (m), où elle tournerait au moiré */
+  feuillus:350                         /* aucun conifère à moins de 350 m du départ */
+};
+function glsl58(){
+  var cx=pX(S58.dep[1]), cz=pZ(S58.dep[0]);
+  var a=Math.atan2(pZ(S58.axe[1][0])-pZ(S58.axe[0][0]), pX(S58.axe[1][1])-pX(S58.axe[0][1]))+Math.PI/2;
+  return [
+    /* seuil net : la transition tient sur environ un pixel d'écran, quelle que soit la finesse du masque */
+    'float n58(float v,float c){',
+    '#if __VERSION__ >= 300',
+    '  float k=clamp(fwidth(v)*0.8+0.05,0.02,0.25);',
+    '#else',
+    '  float k=0.08;',
+    '#endif',
+    '  return smoothstep(c-k,c+k,v); }',
+    'vec3 herbe58(vec3 c, vec2 w, float dv){',
+    '  float l=dot(c,vec3(0.299,0.587,0.114));',
+    '  c=mix(vec3(l),c,'+S58.sat.toFixed(2)+')*vec3('+S58.teinte+');',
+    '  float u=dot(w,vec2('+Math.cos(a).toFixed(5)+','+Math.sin(a).toFixed(5)+'))/'+S58.bande.toFixed(2)+';',
+    '  float s=smoothstep(-0.2,0.2,sin(u*3.14159265));',
+    '  float t='+S58.amp.toFixed(3)+'*(1.0-smoothstep('+S58.vue0.toFixed(1)+','+S58.vue1.toFixed(1)+',dv))',
+    '    *(1.0-smoothstep('+S58.r0.toFixed(1)+','+S58.r1.toFixed(1)+',length(w-vec2('+cx.toFixed(1)+','+cz.toFixed(1)+'))));',
+    '  return c*mix(vec3(1.0-t,1.0-t*0.7,1.0-t*0.3),vec3(1.0+t,1.0+t*0.9,1.0+t*0.4),s); }'
+  ].join('\n');
+}
+var DESAT58='diffuseColor.rgb=mix(vec3(lzD),diffuseColor.rgb,0.58)*vec3(0.96,0.95,0.84);';
+/* terrain=true : sol à masques (herbe + béton, terre, gravier, enrobé) ; sinon pelouse entière (MAT.sol) */
+function greffe58(mat,terrain){
+  if(!mat || !mat.isMaterial || (mat.userData && mat.userData.s58)) return;
+  mat.userData.s58=true;
+  var ob=mat.onBeforeCompile, ck=mat.customProgramCacheKey, cle='|s58'+(terrain?'t':'p');
+  mat.onBeforeCompile=function(sh,r){
+    if(ob) ob.call(this,sh,r);
+    var f=sh.fragmentShader;
+    if(f.indexOf(DESAT58)<0 || f.indexOf('vMonde52')<0) return;
+    if(terrain){
+      if(f.indexOf('diffuseColor.rgb*=cSol;')<0) return;
+      f=f.replace('float mMin=smoothstep(0.30,0.70,mq.r);','float mMin=n58(mq.r,0.5);')
+       .replace('float mTer=smoothstep(0.20,0.70,mq.b)*(1.0-mMin);','float mTer=n58(mq.b,0.45)*(1.0-mMin);');
+      var gr=f.indexOf('smoothstep(0.30,0.70,mq2.r)')>=0;
+      f=f.replace('cSol=mix(cSol,cGra,smoothstep(0.30,0.70,mq2.r));','float sG58=n58(mq2.r,0.5);\ncSol=mix(cSol,cGra,sG58);')
+       .replace('cSol=mix(cSol,cEnr,smoothstep(0.30,0.70,mq2.g));','float sE58=n58(mq2.g,0.5);\ncSol=mix(cSol,cEnr,sE58);')
+       .replace('diffuseColor.rgb*=cSol;','float wH58=(1.0-mMin)*(1.0-mTer)'+(gr?'*(1.0-sG58)*(1.0-sE58)':'')+';\ndiffuseColor.rgb*=cSol;');
+    }
+    f=f.replace(DESAT58,(terrain?'':'float wH58=1.0;\n')+'vec3 av58=diffuseColor.rgb;\n'+DESAT58+
+      '\ndiffuseColor.rgb=mix(diffuseColor.rgb,herbe58(av58,vMonde52.xz,length(vViewPosition)),wH58);');
+    f=f.replace('#include <common>','#include <common>\n'+glsl58());
+    sh.fragmentShader=f;
+  };
+  mat.customProgramCacheKey=function(){ return (ck ? ck.call(this) : '')+cle; };
+  mat.needsUpdate=true;
+}
+var _matSol58=materielSol;
+materielSol=function(){
+  var m=_matSol58.apply(this,arguments);
+  try{ greffe58(m,true); }catch(e){ console.warn('herbe 58 :',e); }
+  return m;
+};
+etapeZones=envelopperEtape(etapeZones,function(){
+  try{ greffe58(MAT.sol,false); }catch(e){ console.warn('pelouses 58 :',e); }
+});
+/* lumière d'été : midi seulement (les autres moments et la nuit gardent leurs réglages) */
+RENDU2.soleil=3.35; RENDU2.expo=1.04;
+var _ciel58=appliquerCiel;
+appliquerCiel=function(){
+  _ciel58();
+  try{
+    if(scene && lumDir && !nuit && CIELHDR.tex && (typeof MOMENT==='undefined' || MOMENT.cle==='midi')) lumDir.color.setHex(0xffe8c6);
+  }catch(e){ console.warn('lumière 58 :',e); }
+};
+/* arbres : autour de la zone, des feuillus seulement ; feuillage plus fourni de près */
+function seuilConif58(x,z){
+  return Math.hypot(x-pX(S58.dep[1]),z-pZ(S58.dep[0]))<S58.feuillus ? 2 : 0.8;
+}
+var _ezVariante58=ezVariante;
+ezVariante=function(preset,seed,red,feuilles){
+  return _ezVariante58(preset,seed,red,/Pine/.test(preset)?feuilles:Math.min(1.2,feuilles*1.25));
+};
+/* </s58> */
 })();
