@@ -34348,4 +34348,109 @@ ezVariante=function(preset,seed,red,feuilles){
   return _ezVariante58(preset,seed,red,/Pine/.test(preset)?feuilles:Math.min(1.2,feuilles*1.25));
 };
 /* </s58> */
+/* <s59> */
+/* =================================================================
+   59. Zone rognée autour du parcours (15 déc. 2026). Quand le projet a
+   un couloir (PROJET_X.zone.couloir : les parcours plus m mètres de chaque
+   côté), les arbres hors du couloir ne sont pas plantés, et tout ce qui
+   en sort (sol, bois, bouts de rues, horizon) se fond dans la couleur de
+   la brume : un brouillard autour du parcours, qui suit le jour et la nuit.
+   La page a déjà retiré bâtiments, murs et haies hors du couloir.
+================================================================= */
+var COULOIR59=(AILLEURS48 && window.PROJET_X && PROJET_X.zone && PROJET_X.zone.couloir && PROJET_X.zone.couloir.l) ? PROJET_X.zone.couloir : null;
+if(COULOIR59){
+  var M59=+COULOIR59.m||50, S59=[], G59={}, T59=40;
+  var aj59=function(ax,az,bx,bz){
+    var k=S59.length; S59.push([ax,az,bx,bz]);
+    for(var i=Math.floor(Math.min(ax,bx)/T59);i<=Math.floor(Math.max(ax,bx)/T59);i++)
+      for(var j=Math.floor(Math.min(az,bz)/T59);j<=Math.floor(Math.max(az,bz)/T59);j++) (G59[i+','+j]||(G59[i+','+j]=[])).push(k);
+  };
+  COULOIR59.l.forEach(function(L){
+    for(var i=1;i<L.length;i++) aj59(pX(L[i-1][1]),pZ(L[i-1][0]),pX(L[i][1]),pZ(L[i][0]));
+  });
+  (COULOIR59.p||[]).forEach(function(p){ var x=pX(p[1]), z=pZ(p[0]); aj59(x,z,x,z); });
+  var dist59=function(x,z,max){
+    var r=Math.ceil(max/T59), ci=Math.floor(x/T59), cj=Math.floor(z/T59), best=Infinity, vu={};
+    for(var i=ci-r;i<=ci+r;i++) for(var j=cj-r;j<=cj+r;j++){
+      var L=G59[i+','+j]; if(!L) continue;
+      for(var n=0;n<L.length;n++){
+        var k=L[n]; if(vu[k]) continue; vu[k]=1;
+        var s=S59[k], dx=s[2]-s[0], dz=s[3]-s[1], q=dx*dx+dz*dz;
+        var t=q ? Math.max(0,Math.min(1,((x-s[0])*dx+(z-s[1])*dz)/q)) : 0;
+        var d=Math.hypot(x-s[0]-t*dx, z-s[1]-t*dz); if(d<best) best=d;
+      }
+    }
+    return best;
+  };
+  window.COULOIR_DISTANCE=dist59;
+  /* arbres : seulement dans le couloir (toutes les sources passent par Darbres) */
+  for(var i59=0;i59<ETAPES.length;i59++) if(ETAPES[i59][0]==='Arbres réalistes' || ETAPES[i59][0]==='Plantation des arbres'){
+    ETAPES.splice(i59,0,['Couloir du parcours',function(){
+      var garde=Darbres.filter(function(a){ return dist59(a[0],a[1],M59+20)<=M59+20; }), n0=Darbres.length;
+      Darbres.length=0; Array.prototype.push.apply(Darbres,garde);
+      console.log('couloir : '+(n0-garde.length)+' arbres hors du parcours, '+garde.length+' gardés');
+    }]);
+    break;
+  }
+  /* le masque du couloir sur l'emprise du relief : blanc dedans, noir dehors */
+  var tex59=null;
+  var masque59=function(){
+    if(tex59) return tex59;
+    var W=1024, H=Math.max(64,Math.min(2048,Math.round(1024*(ZMAX-ZMIN)/(XMAX-XMIN))));
+    var c=document.createElement('canvas'); c.width=W; c.height=H;
+    var g=c.getContext('2d'), sx=W/(XMAX-XMIN), sz=H/(ZMAX-ZMIN);
+    g.fillStyle='#000'; g.fillRect(0,0,W,H);
+    try{ g.filter='blur('+Math.max(1,10*sx).toFixed(1)+'px)'; }catch(e){}
+    g.strokeStyle='#fff'; g.fillStyle='#fff'; g.lineCap='round'; g.lineJoin='round'; g.lineWidth=2*(M59+10)*sx;
+    COULOIR59.l.forEach(function(L){
+      g.beginPath();
+      L.forEach(function(p,i){ var u=(pX(p[1])-XMIN)*sx, v=(pZ(p[0])-ZMIN)*sz; if(i) g.lineTo(u,v); else g.moveTo(u,v); });
+      if(L.length===1) g.lineTo((pX(L[0][1])-XMIN)*sx+0.1,(pZ(L[0][0])-ZMIN)*sz);
+      g.stroke();
+    });
+    (COULOIR59.p||[]).forEach(function(p){ g.beginPath(); g.arc((pX(p[1])-XMIN)*sx,(pZ(p[0])-ZMIN)*sz,M59*sx,0,6.2832); g.fill(); });
+    tex59=new THREE.CanvasTexture(c);
+    tex59.flipY=false; tex59.generateMipmaps=false; tex59.minFilter=THREE.LinearFilter; tex59.magFilter=THREE.LinearFilter;
+    tex59.needsUpdate=true;
+    return tex59;
+  };
+  /* chaque matériau qui reçoit la brume : hors du couloir, il prend sa couleur */
+  var voiler59=function(mat){
+    if(!mat || !mat.isMaterial || mat.fog===false || mat.isShaderMaterial || mat.isRawShaderMaterial || mat.isSpriteMaterial || mat.isPointsMaterial || mat.isLineBasicMaterial) return;
+    if(mat.userData.v59) return;
+    mat.userData.v59=true;
+    var ob=mat.onBeforeCompile, aOb=(ob && ob!==THREE.Material.prototype.onBeforeCompile), txt=aOb ? ob.toString() : '';
+    var ck=mat.hasOwnProperty('customProgramCacheKey') ? mat.customProgramCacheKey : null;
+    mat.onBeforeCompile=function(sh,r){
+      if(aOb) ob.call(this,sh,r);
+      if(sh.vertexShader.indexOf('#include <project_vertex>')<0 || sh.fragmentShader.indexOf('#include <fog_fragment>')<0) return;
+      sh.uniforms.tC59={value:masque59()};
+      sh.uniforms.uB59={value:new THREE.Vector4(XMIN,ZMIN,1/(XMAX-XMIN),1/(ZMAX-ZMIN))};
+      sh.vertexShader=sh.vertexShader.replace('#include <common>','#include <common>\nvarying vec2 vM59;')
+        .replace('#include <project_vertex>','#include <project_vertex>\n{ vec4 p59=vec4(transformed,1.0);\n#ifdef USE_INSTANCING\np59=instanceMatrix*p59;\n#endif\nvM59=(modelMatrix*p59).xz; }');
+      sh.fragmentShader=sh.fragmentShader.replace('#include <common>','#include <common>\nvarying vec2 vM59;\nuniform sampler2D tC59;\nuniform vec4 uB59;')
+        .replace('#include <fog_fragment>','#include <fog_fragment>\n#ifdef USE_FOG\n{ vec2 u59=(vM59-uB59.xy)*uB59.zw;\n'+
+          'float k59=(u59.x<0.0||u59.y<0.0||u59.x>1.0||u59.y>1.0) ? 0.0 : texture2D(tC59,u59).r;\n'+
+          'gl_FragColor.rgb=mix(fogColor,gl_FragColor.rgb,k59); }\n#endif');
+    };
+    mat.customProgramCacheKey=function(){ return (ck ? ck.call(this) : '')+txt+'|v59'; };
+    mat.needsUpdate=true;
+  };
+  var tout59=function(){
+    if(!scene) return;
+    try{
+      scene.traverse(function(o){
+        if(!(o.isMesh || o.isInstancedMesh) || !o.material || o.userData.sansBrume59) return;
+        if(Array.isArray(o.material)) o.material.forEach(voiler59); else voiler59(o.material);
+      });
+    }catch(e){ console.warn('brouillard 59 :',e); }
+  };
+  window.COULOIR_BRUME=tout59;
+  ETAPES.push(['Brouillard autour du parcours',function(){
+    tout59();
+    /* ce qui arrive plus tard (personnages, arbres proches, véhicules) le reçoit aussi */
+    setInterval(function(){ if(ouvert) tout59(); },3000);
+  }]);
+}
+/* </s59> */
 })();

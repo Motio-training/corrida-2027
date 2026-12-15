@@ -152,12 +152,29 @@ begin
     return jsonb_build_object('id', nid);
 
   elsif action = 'modifier' then
+    -- zone (15 déc. 2026, migration projet_admin_zone_modifiable) : rogner ou
+    -- agrandir la carte d'un projet généré ; zone.couloir et zone.origine compris
+    z := null;
+    if args ? 'zone' then
+      if args->>'id' = 'corrida-2027' then
+        raise exception 'la zone de la Corrida 2027 est fixe' using errcode = 'P0001';
+      end if;
+      z := args->'zone';
+      if z is null or jsonb_typeof(z) <> 'object'
+         or (z->>'o')::float8 >= (z->>'e')::float8 or (z->>'s')::float8 >= (z->>'n')::float8
+         or abs((z->>'o')::float8) > 180 or abs((z->>'e')::float8) > 180
+         or abs((z->>'s')::float8) > 85 or abs((z->>'n')::float8) > 85
+         or length(z::text) > 300000 then
+        raise exception 'zone invalide' using errcode = '22023';
+      end if;
+    end if;
     update public.projets set
       nom = coalesce(nullif(btrim(args->>'nom'), ''), nom),
       type = coalesce(nullif(args->>'type', ''), type),
       date_evt = case when args ? 'date_evt' then nullif(args->>'date_evt', '') else date_evt end,
       couleur = coalesce(nullif(args->>'couleur', ''), couleur),
       logo = case when args ? 'logo' then nullif(args->>'logo', '') else logo end,
+      zone = coalesce(z, zone),
       modifie_le = now()
     where id = args->>'id';
     if not found then raise exception 'projet inconnu' using errcode = 'P0002'; end if;
